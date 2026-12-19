@@ -1,4 +1,39 @@
+
+name: Build Pine Launcher APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup JDK
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
       - name: Setup Android SDK
         uses: android-actions/setup-android@v3
         with:
           packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
+
+      - name: Check repository files
+        run: |
+          echo "Files in repository:"
+          find . -maxdepth 4 -type f | head -200
+          echo "ZIP archives:"
+          find . -type f -iname "*.zip"
+
+      - name: Build APK
+        run: |
+          echo "Searching for Gradle project..."
+          find . -type f \( -name gradlew -o -name settings.gradle -o -name settings.gradle.kts \)
