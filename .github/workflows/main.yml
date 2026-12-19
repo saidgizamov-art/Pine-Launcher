@@ -30,8 +30,30 @@ jobs:
         run: |
           mkdir -p extracted
           unzip -q PineLauncher-Project.zip -d extracted
-          echo "Project structure:"
-          find extracted -maxdepth 4 -type f | head -100
+
+      - name: Fix Java and Kotlin versions
+        run: |
+          APP_GRADLE=$(find extracted -type f -path '*/app/build.gradle.kts' | head -1)
+
+          if [ -z "$APP_GRADLE" ]; then
+            echo "app/build.gradle.kts not found"
+            exit 1
+          fi
+
+          cat >> "$APP_GRADLE" <<'EOF'
+
+          android {
+              compileOptions {
+                  sourceCompatibility = JavaVersion.VERSION_17
+                  targetCompatibility = JavaVersion.VERSION_17
+              }
+              kotlinOptions {
+                  jvmTarget = "17"
+              }
+          }
+          EOF
+
+          echo "Java and Kotlin targets updated"
 
       - name: Build APK
         run: |
@@ -40,9 +62,8 @@ jobs:
             echo "gradlew not found"
             exit 1
           fi
-          PROJECT_DIR=$(dirname "$GRADLEW")
           chmod +x "$GRADLEW"
-          cd "$PROJECT_DIR"
+          cd "$(dirname "$GRADLEW")"
           ./gradlew assembleDebug
 
       - name: Upload APK
