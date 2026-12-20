@@ -10,12 +10,11 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -29,21 +28,26 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-private val Green = Color(0xFF35A66B)
-private val Gold = Color(0xFFFFC83D)
-
-data class Account(val id: Long, val label: String, val email: String)
+private val PineGreen = Color(0xFF35A66B)
+private val PineGold = Color(0xFFFFC83D)
+private val DarkBackground = Color(0xFF101411)
+private val DarkPanel = Color(0xFF1A211C)
+private val MutedText = Color(0xFF9BA99F)
 
 class MainActivity : ComponentActivity() {
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+
         requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
 
         setContent {
-            PineApp(
-                onLaunch = { launchMinecraft() },
-                onMicrosoftSignIn = { showSignInNotice() }
-            )
+            PineTheme {
+                PineApp(
+                    onLaunch = { launchMinecraft() },
+                    onMicrosoftSignIn = { showSignInNotice() }
+                )
+            }
         }
     }
 
@@ -73,6 +77,20 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
+fun PineTheme(content: @Composable () -> Unit) {
+    MaterialTheme(
+        colorScheme = darkColorScheme(
+            primary = PineGreen,
+            background = DarkBackground,
+            surface = DarkPanel,
+            onBackground = Color.White,
+            onSurface = Color.White
+        ),
+        content = content
+    )
+}
+
+@Composable
 fun PineappleIcon(modifier: Modifier = Modifier) {
     Canvas(modifier = modifier) {
         val w = size.width
@@ -91,10 +109,10 @@ fun PineappleIcon(modifier: Modifier = Modifier) {
             close()
         }
 
-        drawPath(leaves, Green)
+        drawPath(leaves, PineGreen)
 
         drawOval(
-            color = Gold,
+            color = PineGold,
             topLeft = Offset(w * 0.22f, h * 0.32f),
             size = Size(w * 0.56f, h * 0.62f)
         )
@@ -117,6 +135,7 @@ fun PineappleIcon(modifier: Modifier = Modifier) {
             Offset(w * 0.60f, h * 0.86f),
             strokeWidth = 2.dp.toPx()
         )
+
         drawLine(
             lineColor,
             Offset(w * 0.60f, h * 0.40f),
@@ -131,42 +150,29 @@ fun PineApp(
     onLaunch: () -> Unit,
     onMicrosoftSignIn: () -> Unit
 ) {
-    var darkTheme by remember { mutableStateOf(true) }
+    var selectedTab by remember { mutableStateOf("Home") }
     var showSettings by remember { mutableStateOf(false) }
-    var showAdd by remember { mutableStateOf(false) }
+    var showAccount by remember { mutableStateOf(false) }
+    var darkTheme by remember { mutableStateOf(true) }
 
-    val accounts = remember {
-        mutableStateListOf(
-            Account(1, "Main Profile", "Add a Microsoft account")
-        )
-    }
+    val background = if (darkTheme) DarkBackground else Color(0xFFF3F5F3)
+    val panel = if (darkTheme) DarkPanel else Color.White
+    val foreground = if (darkTheme) Color.White else Color(0xFF172019)
+    val secondary = if (darkTheme) MutedText else Color(0xFF68756C)
 
-    var selected by remember { mutableLongStateOf(1L) }
-
-    val background = if (darkTheme) Color.Black else Color.White
-    val foreground = if (darkTheme) Color.White else Color.Black
-    val panel = if (darkTheme) Color(0xFF171717) else Color(0xFFF0F0F0)
-    val secondary = if (darkTheme) Color(0xFFAAAAAA) else Color(0xFF666666)
-
-    MaterialTheme(
-        colorScheme = if (darkTheme) darkColorScheme(
-            primary = Green,
-            background = Color.Black,
-            surface = Color(0xFF171717)
-        ) else lightColorScheme(
-            primary = Green,
-            background = Color.White,
-            surface = Color(0xFFF0F0F0)
-        )
+    Surface(
+        modifier = Modifier.fillMaxSize(),
+        color = background
     ) {
-        Surface(
-            modifier = Modifier.fillMaxSize(),
-            color = background
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 28.dp, vertical = 16.dp)
         ) {
             Row(
                 modifier = Modifier
-                    .fillMaxSize()
-                    .padding(24.dp),
+                    .fillMaxWidth()
+                    .weight(1f),
                 horizontalArrangement = Arrangement.spacedBy(24.dp)
             ) {
                 Column(
@@ -175,120 +181,126 @@ fun PineApp(
                         .fillMaxHeight()
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        PineappleIcon(Modifier.size(48.dp))
+                        PineappleIcon(Modifier.size(42.dp))
 
-                        Spacer(Modifier.width(12.dp))
+                        Spacer(Modifier.width(10.dp))
 
                         Column {
                             Text(
                                 "PINE LAUNCHER",
                                 color = foreground,
-                                fontSize = 20.sp,
+                                fontSize = 19.sp,
                                 fontWeight = FontWeight.Black
                             )
+
                             Text(
-                                "MINECRAFT BEDROCK",
+                                "BEDROCK EDITION",
                                 color = secondary,
-                                fontSize = 10.sp
-                            )
-                        }
-
-                        Spacer(Modifier.weight(1f))
-
-                        IconButton(onClick = { showSettings = true }) {
-                            Icon(
-                                Icons.Default.Settings,
-                                contentDescription = "Settings",
-                                tint = foreground
+                                fontSize = 9.sp,
+                                letterSpacing = 2.sp
                             )
                         }
                     }
 
-                    Spacer(Modifier.height(24.dp))
+                    Spacer(Modifier.height(30.dp))
 
                     Text(
-                        "YOUR WORLD.",
+                        "WELCOME BACK",
+                        color = secondary,
+                        fontSize = 11.sp,
+                        letterSpacing = 2.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+
+                    Spacer(Modifier.height(8.dp))
+
+                    Text(
+                        "Your world.",
                         color = foreground,
-                        fontSize = 30.sp,
-                        fontWeight = FontWeight.ExtraBold
+                        fontSize = 34.sp,
+                        fontWeight = FontWeight.Black
                     )
 
                     Text(
-                        "YOUR RULES.",
-                        color = Green,
-                        fontSize = 30.sp,
-                        fontWeight = FontWeight.ExtraBold
+                        "Your rules.",
+                        color = PineGreen,
+                        fontSize = 34.sp,
+                        fontWeight = FontWeight.Black
                     )
 
                     Spacer(Modifier.height(20.dp))
 
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            "MY ACCOUNTS",
-                            color = foreground,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier.weight(1f)
-                        )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(panel, RoundedCornerShape(16.dp))
+                            .padding(16.dp)
+                    ) {
+                        Column {
+                            Text(
+                                "GAME",
+                                color = secondary,
+                                fontSize = 10.sp,
+                                letterSpacing = 2.sp
+                            )
 
-                        TextButton(onClick = { showAdd = true }) {
-                            Icon(Icons.Default.Add, contentDescription = null)
-                            Text("ADD ACCOUNT")
+                            Spacer(Modifier.height(6.dp))
+
+                            Text(
+                                "Minecraft Bedrock",
+                                color = foreground,
+                                fontSize = 17.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+
+                            Text(
+                                "Ready to play",
+                                color = PineGreen,
+                                fontSize = 11.sp
+                            )
                         }
                     }
 
-                    LazyColumn(
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        items(accounts, key = { it.id }) { account ->
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .background(
-                                        if (account.id == selected)
-                                            Green.copy(alpha = 0.18f)
-                                        else panel,
-                                        RoundedCornerShape(12.dp)
-                                    )
-                                    .clickable { selected = account.id }
-                                    .padding(14.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Box(
-                                    Modifier
-                                        .size(34.dp)
-                                        .background(
-                                            Green.copy(alpha = 0.2f),
-                                            CircleShape
-                                        ),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    PineappleIcon(Modifier.size(25.dp))
-                                }
+                    Spacer(Modifier.height(12.dp))
 
-                                Spacer(Modifier.width(12.dp))
-
-                                Column(Modifier.weight(1f)) {
-                                    Text(
-                                        account.label,
-                                        color = foreground,
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                    Text(
-                                        account.email,
-                                        color = secondary,
-                                        fontSize = 11.sp
-                                    )
-                                }
-
-                                if (account.id == selected) {
-                                    Text(
-                                        "SELECTED",
-                                        color = Green,
-                                        fontSize = 10.sp,
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                }
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(panel, RoundedCornerShape(16.dp))
+                            .clickable {
+                                showAccount = true
+                                selectedTab = "Accounts"
                             }
+                            .padding(16.dp)
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                Icons.Default.Person,
+                                contentDescription = null,
+                                tint = PineGreen
+                            )
+
+                            Spacer(Modifier.width(12.dp))
+
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    "MICROSOFT ACCOUNT",
+                                    color = secondary,
+                                    fontSize = 9.sp
+                                )
+                                Text(
+                                    "Add your account",
+                                    color = foreground,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+
+                            Text(
+                                "ADD  +",
+                                color = PineGreen,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold
+                            )
                         }
                     }
                 }
@@ -297,132 +309,221 @@ fun PineApp(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxHeight(),
-                    verticalArrangement = Arrangement.Center,
-                    horizontalAlignment = Alignment.CenterHorizontally
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center
                 ) {
-                    PineappleIcon(Modifier.size(100.dp))
+                    Box(
+                        modifier = Modifier
+                            .size(150.dp)
+                            .background(
+                                PineGreen.copy(alpha = 0.10f),
+                                CircleShape
+                            ),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        PineappleIcon(Modifier.size(105.dp))
+                    }
 
                     Spacer(Modifier.height(16.dp))
 
                     Text(
                         "MINECRAFT",
                         color = foreground,
-                        fontSize = 25.sp,
-                        fontWeight = FontWeight.Black
+                        fontSize = 27.sp,
+                        fontWeight = FontWeight.Black,
+                        letterSpacing = 2.sp
                     )
 
                     Text(
                         "BEDROCK EDITION",
                         color = secondary,
-                        fontSize = 12.sp
+                        fontSize = 11.sp,
+                        letterSpacing = 3.sp
                     )
 
-                    Spacer(Modifier.height(28.dp))
+                    Spacer(Modifier.height(24.dp))
 
                     Button(
                         onClick = onLaunch,
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(58.dp),
-                        shape = RoundedCornerShape(12.dp),
+                        shape = RoundedCornerShape(14.dp),
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = Green,
+                            containerColor = PineGreen,
                             contentColor = Color.White
                         )
                     ) {
                         Text(
-                            "PLAY",
+                            "▶   PLAY NOW",
                             fontSize = 17.sp,
-                            fontWeight = FontWeight.Black
+                            fontWeight = FontWeight.Black,
+                            letterSpacing = 2.sp
+                        )
+                    }
+
+                    Spacer(Modifier.height(10.dp))
+
+                    Text(
+                        "Launch Minecraft Bedrock",
+                        color = secondary,
+                        fontSize = 10.sp
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(12.dp))
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(58.dp)
+                    .background(panel, RoundedCornerShape(18.dp))
+                    .padding(horizontal = 12.dp),
+                horizontalArrangement = Arrangement.SpaceEvenly,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                BottomItem(
+                    title = "Home",
+                    selected = selectedTab == "Home",
+                    icon = {
+                        Icon(Icons.Default.Home, contentDescription = null)
+                    },
+                    onClick = {
+                        selectedTab = "Home"
+                        showSettings = false
+                        showAccount = false
+                    }
+                )
+
+                BottomItem(
+                    title = "Accounts",
+                    selected = selectedTab == "Accounts",
+                    icon = {
+                        Icon(Icons.Default.Person, contentDescription = null)
+                    },
+                    onClick = {
+                        selectedTab = "Accounts"
+                        showAccount = true
+                        showSettings = false
+                    }
+                )
+
+                BottomItem(
+                    title = "Settings",
+                    selected = selectedTab == "Settings",
+                    icon = {
+                        Icon(Icons.Default.Settings, contentDescription = null)
+                    },
+                    onClick = {
+                        selectedTab = "Settings"
+                        showSettings = true
+                        showAccount = false
+                    }
+                )
+            }
+        }
+    }
+
+    if (showSettings) {
+        AlertDialog(
+            onDismissRequest = {
+                showSettings = false
+                selectedTab = "Home"
+            },
+            title = { Text("Settings") },
+            text = {
+                Column {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            "Dark theme",
+                            modifier = Modifier.weight(1f)
+                        )
+
+                        Switch(
+                            checked = darkTheme,
+                            onCheckedChange = { darkTheme = it }
                         )
                     }
 
                     Spacer(Modifier.height(12.dp))
 
-                    Text(
-                        "Launch installed Minecraft Bedrock",
-                        color = secondary,
-                        fontSize = 10.sp
-                    )
-
-                    Spacer(Modifier.height(28.dp))
-
-                    Text(
-                        "PINE LAUNCHER • VERSION 0.1.0",
-                        color = secondary,
-                        fontSize = 9.sp
-                    )
+                    Text("Pine Launcher 0.1.0")
+                    Text("Developer: saidgizamov-art")
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    showSettings = false
+                    selectedTab = "Home"
+                }) {
+                    Text("DONE")
                 }
             }
-        }
+        )
+    }
 
-        if (showSettings) {
-            AlertDialog(
-                onDismissRequest = { showSettings = false },
-                title = { Text("Settings") },
-                text = {
-                    Column {
-                        Text("Appearance")
-                        Spacer(Modifier.height(12.dp))
-
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                "Dark theme",
-                                modifier = Modifier.weight(1f)
-                            )
-                            Switch(
-                                checked = darkTheme,
-                                onCheckedChange = { darkTheme = it }
-                            )
-                        }
-
-                        Text(
-                            if (darkTheme)
-                                "Black background and white text"
-                            else
-                                "White background and black text",
-                            color = secondary,
-                            fontSize = 12.sp
-                        )
-
-                        Spacer(Modifier.height(16.dp))
-                        Text("Pine Launcher 0.1.0")
-                        Text("Developer: saidgizamov-art")
-                    }
-                },
-                confirmButton = {
-                    TextButton(onClick = { showSettings = false }) {
-                        Text("DONE")
-                    }
+    if (showAccount) {
+        AlertDialog(
+            onDismissRequest = {
+                showAccount = false
+                selectedTab = "Home"
+            },
+            title = { Text("Microsoft Account") },
+            text = {
+                Text(
+                    "Connect your Microsoft account to continue."
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    showAccount = false
+                    onMicrosoftSignIn()
+                }) {
+                    Text("SIGN IN")
                 }
-            )
+            },
+            dismissButton = {
+                TextButton(onClick = {
+                    showAccount = false
+                    selectedTab = "Home"
+                }) {
+                    Text("CANCEL")
+                }
+            }
+        )
+    }
+}
+
+@Composable
+fun BottomItem(
+    title: String,
+    selected: Boolean,
+    icon: @Composable () -> Unit,
+    onClick: () -> Unit
+) {
+    val tint = if (selected) PineGreen else MutedText
+
+    Row(
+        modifier = Modifier
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 18.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        CompositionLocalProvider(
+            LocalContentColor provides tint
+        ) {
+            icon()
         }
 
-        if (showAdd) {
-            AlertDialog(
-                onDismissRequest = { showAdd = false },
-                title = { Text("Microsoft Account") },
-                text = {
-                    Text(
-                        "Microsoft sign-in is currently under development."
-                    )
-                },
-                confirmButton = {
-                    TextButton(
-                        onClick = {
-                            showAdd = false
-                            onMicrosoftSignIn()
-                        }
-                    ) {
-                        Text("CONTINUE")
-                    }
-                },
-                dismissButton = {
-                    TextButton(onClick = { showAdd = false }) {
-                        Text("CANCEL")
-                    }
-                }
-            )
-        }
+        Spacer(Modifier.width(7.dp))
+
+        Text(
+            title,
+            color = tint,
+            fontSize = 12.sp,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal
+        )
     }
 }
