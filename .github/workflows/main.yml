@@ -7,6 +7,9 @@ on:
     branches:
       - main
 
+permissions:
+  contents: read
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -30,6 +33,30 @@ jobs:
         run: |
           mkdir -p extracted
           unzip -q PineLauncher-Project.zip -d extracted
+
+      - name: Validate Android Manifest
+        run: |
+          python3 - <<'PY'
+          import glob
+          import xml.etree.ElementTree as ET
+
+          files = glob.glob(
+              'extracted/**/app/src/main/AndroidManifest.xml',
+              recursive=True
+          )
+
+          if not files:
+              raise SystemExit("AndroidManifest.xml not found")
+
+          for file in files:
+              print("Checking:", file)
+              try:
+                  ET.parse(file)
+                  print("XML is valid!")
+              except ET.ParseError as e:
+                  print("XML ERROR:", e)
+                  raise
+          PY
 
       - name: Fix Java and Kotlin versions
         run: |
@@ -58,13 +85,15 @@ jobs:
       - name: Build APK
         run: |
           GRADLEW=$(find extracted -type f -name gradlew | head -1)
+
           if [ -z "$GRADLEW" ]; then
             echo "gradlew not found"
             exit 1
           fi
+
           chmod +x "$GRADLEW"
           cd "$(dirname "$GRADLEW")"
-          ./gradlew assembleDebug
+          ./gradlew --no-daemon assembleDebug
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
@@ -72,3 +101,4 @@ jobs:
           name: Pine-Launcher-APK
           path: extracted/**/app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
+          retention-days: 14
