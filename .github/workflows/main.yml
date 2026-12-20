@@ -29,6 +29,12 @@ jobs:
         with:
           packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
 
+      - name: Restore signing key
+        uses: actions/cache@v4
+        with:
+          path: ~/.android/debug.keystore
+          key: pine-launcher-debug-keystore-v1
+
       - name: Extract project
         run: |
           mkdir -p extracted
@@ -50,15 +56,11 @@ jobs:
 
           for file in files:
               print("Fixing:", file)
-
               with open(file, "r", encoding="utf-8-sig") as f:
                   content = f.read()
-
               content = content.lstrip()
-
               with open(file, "w", encoding="utf-8") as f:
                   f.write(content)
-
               ET.parse(file)
               print("XML is valid!")
           PY
@@ -85,8 +87,6 @@ jobs:
           }
           EOF
 
-          echo "Java and Kotlin targets updated"
-
       - name: Build APK
         run: |
           GRADLEW=$(find extracted -type f -name gradlew | head -1)
@@ -99,6 +99,27 @@ jobs:
           chmod +x "$GRADLEW"
           cd "$(dirname "$GRADLEW")"
           ./gradlew --no-daemon assembleDebug
+
+      - name: Generate Microsoft Signature Hash
+        run: |
+          HASH=$(keytool -exportcert \
+            -alias androiddebugkey \
+            -keystore "$HOME/.android/debug.keystore" \
+            -storepass android \
+            | openssl sha1 -binary \
+            | openssl base64 \
+            | tr -d '\n')
+
+          if [ -z "$HASH" ]; then
+            echo "Signature hash generation failed"
+            exit 1
+          fi
+
+          echo "Microsoft Signature Hash:"
+          echo "$HASH"
+
+          echo "### Microsoft Signature Hash" >> "$GITHUB_STEP_SUMMARY"
+          echo "\`$HASH\`" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
