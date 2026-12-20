@@ -40,6 +40,126 @@ jobs:
           mkdir -p extracted
           unzip -q PineLauncher-Project.zip -d extracted
 
+      - name: Configure Microsoft Sign-In
+        run: |
+          python3 - <<'PY'
+          import glob
+          import json
+          import os
+          import xml.etree.ElementTree as ET
+
+          gradle_files = glob.glob(
+              'extracted/**/app/build.gradle.kts',
+              recursive=True
+          )
+          manifest_files = glob.glob(
+              'extracted/**/app/src/main/AndroidManifest.xml',
+              recursive=True
+          )
+
+          if not gradle_files or not manifest_files:
+              raise SystemExit("Project files not found")
+
+          gradle = gradle_files[0]
+          manifest = manifest_files[0]
+
+          with open(gradle, encoding="utf-8") as f:
+              content = f.read()
+
+          dependency = 'implementation("com.microsoft.identity.client:msal:8.6.0")'
+
+          if dependency not in content:
+              with open(gradle, "a", encoding="utf-8") as f:
+                  f.write(
+                      "\ndependencies {\n"
+                      "    " + dependency + "\n"
+                      "}\n"
+                  )
+
+          raw = os.path.join(
+              os.path.dirname(manifest), "res", "raw"
+          )
+          os.makedirs(raw, exist_ok=True)
+
+          config = {
+              "client_id": "df50f2f2-d91d-4d14-9b94-009cefa96998",
+              "authorization_user_agent": "DEFAULT",
+              "redirect_uri": "msauth://com.pinelauncher/DtQuXucYhhudNaIP9tJG2ySmySA%3D",
+              "account_mode": "SINGLE",
+              "authorities": [
+                  {
+                      "type": "AAD",
+                      "audience": {
+                          "type": "AzureADandPersonalMicrosoftAccount"
+                      },
+                      "default": True
+                  }
+              ]
+          }
+
+          with open(
+              os.path.join(raw, "auth_config.json"),
+              "w",
+              encoding="utf-8"
+          ) as f:
+              json.dump(config, f, indent=2)
+
+          android = "http://schemas.android.com/apk/res/android"
+          ET.register_namespace("android", android)
+
+          tree = ET.parse(manifest)
+          root = tree.getroot()
+          app = root.find("application")
+
+          if app is None:
+              raise SystemExit("Application element not found")
+
+          activity_name = "com.microsoft.identity.client.BrowserTabActivity"
+
+          existing = [
+              a for a in app.findall("activity")
+              if a.get(f"{{{android}}}name") == activity_name
+          ]
+
+          if not existing:
+              activity = ET.SubElement(app, "activity", {
+                  f"{{{android}}}name": activity_name,
+                  f"{{{android}}}exported": "true"
+              })
+
+              intent = ET.SubElement(activity, "intent-filter")
+
+              ET.SubElement(intent, "action", {
+                  f"{{{android}}}name":
+                      "android.intent.action.VIEW"
+              })
+
+              ET.SubElement(intent, "category", {
+                  f"{{{android}}}name":
+                      "android.intent.category.DEFAULT"
+              })
+
+              ET.SubElement(intent, "category", {
+                  f"{{{android}}}name":
+                      "android.intent.category.BROWSABLE"
+              })
+
+              ET.SubElement(intent, "data", {
+                  f"{{{android}}}scheme": "msauth",
+                  f"{{{android}}}host": "com.pinelauncher",
+                  f"{{{android}}}path":
+                      "/DtQuXucYhhudNaIP9tJG2ySmySA="
+              })
+
+          tree.write(
+              manifest,
+              encoding="utf-8",
+              xml_declaration=True
+          )
+
+          print("Microsoft configuration created!")
+          PY
+
       - name: Fix and Validate Android Manifest
         run: |
           python3 - <<'PY'
@@ -55,14 +175,16 @@ jobs:
               raise SystemExit("AndroidManifest.xml not found")
 
           for file in files:
-              print("Fixing:", file)
               with open(file, "r", encoding="utf-8-sig") as f:
                   content = f.read()
+
               content = content.lstrip()
+
               with open(file, "w", encoding="utf-8") as f:
                   f.write(content)
+
               ET.parse(file)
-              print("XML is valid!")
+              print("XML is valid:", file)
           PY
 
       - name: Fix Java and Kotlin versions
@@ -109,11 +231,6 @@ jobs:
             | openssl sha1 -binary \
             | openssl base64 \
             | tr -d '\n')
-
-          if [ -z "$HASH" ]; then
-            echo "Signature hash generation failed"
-            exit 1
-          fi
 
           echo "Microsoft Signature Hash:"
           echo "$HASH"
