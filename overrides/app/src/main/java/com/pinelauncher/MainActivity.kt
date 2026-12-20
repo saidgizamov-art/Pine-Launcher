@@ -1,3 +1,4 @@
+
 package com.pinelauncher
 
 import android.content.pm.ActivityInfo
@@ -28,6 +29,15 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
+import com.microsoft.identity.client.AuthenticationCallback
+import com.microsoft.identity.client.IAccount
+import com.microsoft.identity.client.IAuthenticationResult
+import com.microsoft.identity.client.IPublicClientApplication
+import com.microsoft.identity.client.ISingleAccountPublicClientApplication
+import com.microsoft.identity.client.PublicClientApplication
+import com.microsoft.identity.client.SignInParameters
+import com.microsoft.identity.client.exception.MsalException
+
 private val PineGreen = Color(0xFF35A66B)
 private val PineGold = Color(0xFFFFC83D)
 private val DarkBackground = Color(0xFF101411)
@@ -36,19 +46,172 @@ private val MutedText = Color(0xFF9BA99F)
 
 class MainActivity : ComponentActivity() {
 
+    private var msalApp: ISingleAccountPublicClientApplication? = null
+
+    private val accountName = mutableStateOf<String?>(null)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
         requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
 
+        initializeMicrosoft()
+
         setContent {
             PineTheme {
                 PineApp(
+                    accountName = accountName.value,
                     onLaunch = { launchMinecraft() },
-                    onMicrosoftSignIn = { showSignInNotice() }
+                    onMicrosoftSignIn = { signInMicrosoft() },
+                    onMicrosoftSignOut = { signOutMicrosoft() }
                 )
             }
         }
+    }
+
+    private fun initializeMicrosoft() {
+        PublicClientApplication.createSingleAccountPublicClientApplication(
+            this,
+            R.raw.auth_config,
+            object : IPublicClientApplication.ISingleAccountApplicationCreatedListener {
+
+                override fun onCreated(
+                    application: ISingleAccountPublicClientApplication
+                ) {
+                    msalApp = application
+                    loadMicrosoftAccount()
+                }
+
+                override fun onError(exception: MsalException) {
+                    Toast.makeText(
+                        this@MainActivity,
+                        "Microsoft initialization failed: ${exception.message}",
+                        Toast.LENGTH_LONG
+                    ).show()
+                }
+            }
+        )
+    }
+
+    private fun loadMicrosoftAccount() {
+        msalApp?.getCurrentAccountAsync(
+            object : ISingleAccountPublicClientApplication.CurrentAccountCallback {
+
+                override fun onAccountLoaded(activeAccount: IAccount?) {
+                    accountName.value = activeAccount?.username
+                }
+
+                override fun onAccountChanged(
+                    priorAccount: IAccount?,
+                    currentAccount: IAccount?
+                ) {
+                    accountName.value = currentAccount?.username
+                }
+
+                override fun onError(exception: MsalException) {
+                    accountName.value = null
+                }
+            }
+        )
+    }
+
+    private fun signInMicrosoft() {
+        val app = msalApp
+
+        if (app == null) {
+            Toast.makeText(
+                this,
+                "Microsoft is still loading. Try again.",
+                Toast.LENGTH_LONG
+            ).show()
+            return
+        }
+
+        if (accountName.value != null) {
+            Toast.makeText(
+                this,
+                "A Microsoft account is already connected.",
+                Toast.LENGTH_LONG
+            ).show()
+            return
+        }
+
+        val parameters = SignInParameters.builder()
+            .withActivity(this)
+            .withScopes(listOf("User.Read"))
+            .withCallback(object : AuthenticationCallback {
+
+                override fun onSuccess(
+                    authenticationResult: IAuthenticationResult
+                ) {
+                    runOnUiThread {
+                        accountName.value =
+                            authenticationResult.account?.username
+
+                        Toast.makeText(
+                            this@MainActivity,
+                            "Microsoft account connected!",
+                            Toast.LENGTH_LONG
+                        ).show()
+                    }
+                }
+
+                override fun onError(exception: MsalException) {
+                    runOnUiThread {
+                        Toast.makeText(
+                            this@MainActivity,
+                            "Sign-in failed: ${exception.message}",
+                            Toast.LENGTH_LONG
+                        ).show()
+                    }
+                }
+
+                override fun onCancel() {
+                    runOnUiThread {
+                        Toast.makeText(
+                            this@MainActivity,
+                            "Sign-in cancelled.",
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    }
+                }
+            })
+            .build()
+
+        app.signIn(parameters)
+    }
+
+    private fun signOutMicrosoft() {
+        val app = msalApp
+
+        if (app == null) return
+
+        app.signOut(
+            object : ISingleAccountPublicClientApplication.SignOutCallback {
+
+                override fun onSignOut() {
+                    runOnUiThread {
+                        accountName.value = null
+
+                        Toast.makeText(
+                            this@MainActivity,
+                            "Microsoft account disconnected.",
+                            Toast.LENGTH_LONG
+                        ).show()
+                    }
+                }
+
+                override fun onError(exception: MsalException) {
+                    runOnUiThread {
+                        Toast.makeText(
+                            this@MainActivity,
+                            "Sign-out failed: ${exception.message}",
+                            Toast.LENGTH_LONG
+                        ).show()
+                    }
+                }
+            }
+        )
     }
 
     private fun launchMinecraft() {
@@ -65,14 +228,6 @@ class MainActivity : ComponentActivity() {
                 Toast.LENGTH_LONG
             ).show()
         }
-    }
-
-    private fun showSignInNotice() {
-        Toast.makeText(
-            this,
-            "Microsoft sign-in is not connected yet.",
-            Toast.LENGTH_LONG
-        ).show()
     }
 }
 
@@ -147,8 +302,10 @@ fun PineappleIcon(modifier: Modifier = Modifier) {
 
 @Composable
 fun PineApp(
+    accountName: String?,
     onLaunch: () -> Unit,
-    onMicrosoftSignIn: () -> Unit
+    onMicrosoftSignIn: () -> Unit,
+    onMicrosoftSignOut: () -> Unit
 ) {
     var selectedTab by remember { mutableStateOf("Home") }
     var showSettings by remember { mutableStateOf(false) }
@@ -288,15 +445,16 @@ fun PineApp(
                                     color = secondary,
                                     fontSize = 9.sp
                                 )
+
                                 Text(
-                                    "Add your account",
+                                    accountName ?: "Add your account",
                                     color = foreground,
                                     fontWeight = FontWeight.Bold
                                 )
                             }
 
                             Text(
-                                "ADD  +",
+                                if (accountName != null) "CONNECTED" else "ADD  +",
                                 color = PineGreen,
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold
@@ -472,15 +630,26 @@ fun PineApp(
             title = { Text("Microsoft Account") },
             text = {
                 Text(
-                    "Connect your Microsoft account to continue."
+                    if (accountName != null) {
+                        "Connected account:\n$accountName"
+                    } else {
+                        "Connect your Microsoft account to continue."
+                    }
                 )
             },
             confirmButton = {
                 TextButton(onClick = {
                     showAccount = false
-                    onMicrosoftSignIn()
+
+                    if (accountName != null) {
+                        onMicrosoftSignOut()
+                    } else {
+                        onMicrosoftSignIn()
+                    }
                 }) {
-                    Text("SIGN IN")
+                    Text(
+                        if (accountName != null) "SIGN OUT" else "SIGN IN"
+                    )
                 }
             },
             dismissButton = {
