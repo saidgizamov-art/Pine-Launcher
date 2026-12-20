@@ -63,6 +63,7 @@ jobs:
           gradle = gradle_files[0]
           manifest = manifest_files[0]
 
+          # Add MSAL dependency if missing
           with open(gradle, encoding="utf-8") as f:
               content = f.read()
 
@@ -76,6 +77,14 @@ jobs:
                       "}\n"
                   )
 
+          # Fix XML BEFORE parsing it
+          with open(manifest, "r", encoding="utf-8-sig") as f:
+              xml_content = f.read().lstrip()
+
+          with open(manifest, "w", encoding="utf-8") as f:
+              f.write(xml_content)
+
+          # Create MSAL configuration
           raw = os.path.join(
               os.path.dirname(manifest), "res", "raw"
           )
@@ -104,6 +113,7 @@ jobs:
           ) as f:
               json.dump(config, f, indent=2)
 
+          # Configure Android redirect activity
           android = "http://schemas.android.com/apk/res/android"
           ET.register_namespace("android", android)
 
@@ -130,25 +140,21 @@ jobs:
               intent = ET.SubElement(activity, "intent-filter")
 
               ET.SubElement(intent, "action", {
-                  f"{{{android}}}name":
-                      "android.intent.action.VIEW"
+                  f"{{{android}}}name": "android.intent.action.VIEW"
               })
 
               ET.SubElement(intent, "category", {
-                  f"{{{android}}}name":
-                      "android.intent.category.DEFAULT"
+                  f"{{{android}}}name": "android.intent.category.DEFAULT"
               })
 
               ET.SubElement(intent, "category", {
-                  f"{{{android}}}name":
-                      "android.intent.category.BROWSABLE"
+                  f"{{{android}}}name": "android.intent.category.BROWSABLE"
               })
 
               ET.SubElement(intent, "data", {
                   f"{{{android}}}scheme": "msauth",
                   f"{{{android}}}host": "com.pinelauncher",
-                  f"{{{android}}}path":
-                      "/DtQuXucYhhudNaIP9tJG2ySmySA="
+                  f"{{{android}}}path": "/DtQuXucYhhudNaIP9tJG2ySmySA="
               })
 
           tree.write(
@@ -160,7 +166,7 @@ jobs:
           print("Microsoft configuration created!")
           PY
 
-      - name: Fix and Validate Android Manifest
+      - name: Validate Android Manifest
         run: |
           python3 - <<'PY'
           import glob
@@ -176,9 +182,7 @@ jobs:
 
           for file in files:
               with open(file, "r", encoding="utf-8-sig") as f:
-                  content = f.read()
-
-              content = content.lstrip()
+                  content = f.read().lstrip()
 
               with open(file, "w", encoding="utf-8") as f:
                   f.write(content)
@@ -231,6 +235,11 @@ jobs:
             | openssl sha1 -binary \
             | openssl base64 \
             | tr -d '\n')
+
+          if [ -z "$HASH" ]; then
+            echo "Signature hash generation failed"
+            exit 1
+          fi
 
           echo "Microsoft Signature Hash:"
           echo "$HASH"
