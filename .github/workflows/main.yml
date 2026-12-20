@@ -40,6 +40,93 @@ jobs:
           mkdir -p extracted
           unzip -q PineLauncher-Project.zip -d extracted
 
+      - name: Add Microsoft Maven Repository
+        run: |
+          python3 - <<'PY'
+          import glob
+          import re
+
+          files = glob.glob(
+              'extracted/**/settings.gradle.kts',
+              recursive=True
+          )
+
+          if not files:
+              files = glob.glob(
+                  'extracted/**/settings.gradle',
+                  recursive=True
+              )
+
+          if not files:
+              raise SystemExit("settings.gradle not found")
+
+          repo = '''
+                  maven {
+                      url = uri("https://pkgs.dev.azure.com/MicrosoftDeviceSDK/DuoSDK-Public/_packaging/Duo-SDK-Feed/maven/v1")
+                      name = "Duo-SDK-Feed"
+                      content {
+                          includeGroup("com.microsoft.device.display")
+                      }
+                  }
+          '''
+
+          for path in files:
+              with open(path, encoding="utf-8") as f:
+                  content = f.read()
+
+              if "Duo-SDK-Feed/maven/v1" in content:
+                  print("Microsoft repository already exists:", path)
+                  continue
+
+              dep_match = re.search(
+                  r'dependencyResolutionManagement\s*\{',
+                  content
+              )
+
+              if not dep_match:
+                  content += '''
+
+          dependencyResolutionManagement {
+              repositories {
+                  maven {
+                      url = uri("https://pkgs.dev.azure.com/MicrosoftDeviceSDK/DuoSDK-Public/_packaging/Duo-SDK-Feed/maven/v1")
+                      name = "Duo-SDK-Feed"
+                      content {
+                          includeGroup("com.microsoft.device.display")
+                      }
+                  }
+                  google()
+                  mavenCentral()
+              }
+          }
+          '''
+              else:
+                  repo_match = re.search(
+                      r'repositories\s*\{',
+                      content[dep_match.end():]
+                  )
+
+                  if not repo_match:
+                      raise SystemExit(
+                          "Repositories block not found in " + path
+                      )
+
+                  insert_at = (
+                      dep_match.end() + repo_match.end()
+                  )
+
+                  content = (
+                      content[:insert_at]
+                      + repo
+                      + content[insert_at:]
+                  )
+
+              with open(path, "w", encoding="utf-8") as f:
+                  f.write(content)
+
+              print("Microsoft Maven repository added:", path)
+          PY
+
       - name: Configure Microsoft Sign-In
         run: |
           python3 - <<'PY'
@@ -52,6 +139,7 @@ jobs:
               'extracted/**/app/build.gradle.kts',
               recursive=True
           )
+
           manifest_files = glob.glob(
               'extracted/**/app/src/main/AndroidManifest.xml',
               recursive=True
@@ -63,11 +151,10 @@ jobs:
           gradle = gradle_files[0]
           manifest = manifest_files[0]
 
-          # Add MSAL dependency if missing
+          dependency = 'implementation("com.microsoft.identity.client:msal:8.6.0")'
+
           with open(gradle, encoding="utf-8") as f:
               content = f.read()
-
-          dependency = 'implementation("com.microsoft.identity.client:msal:8.6.0")'
 
           if dependency not in content:
               with open(gradle, "a", encoding="utf-8") as f:
@@ -77,14 +164,12 @@ jobs:
                       "}\n"
                   )
 
-          # Fix XML BEFORE parsing it
           with open(manifest, "r", encoding="utf-8-sig") as f:
               xml_content = f.read().lstrip()
 
           with open(manifest, "w", encoding="utf-8") as f:
               f.write(xml_content)
 
-          # Create MSAL configuration
           raw = os.path.join(
               os.path.dirname(manifest), "res", "raw"
           )
@@ -113,7 +198,6 @@ jobs:
           ) as f:
               json.dump(config, f, indent=2)
 
-          # Configure Android redirect activity
           android = "http://schemas.android.com/apk/res/android"
           ET.register_namespace("android", android)
 
