@@ -40,22 +40,35 @@ jobs:
           mkdir -p extracted
           unzip -q PineLauncher-Project.zip -d extracted
 
+      - name: Apply new Pine Launcher screen
+        run: |
+          SOURCE="overrides/app/src/main/java/com/pinelauncher/MainActivity.kt"
+
+          if [ ! -f "$SOURCE" ]; then
+            echo "New MainActivity.kt not found!"
+            exit 1
+          fi
+
+          DEST=$(find extracted -type f -path '*/app/src/main/java/com/pinelauncher/MainActivity.kt' | head -1)
+
+          if [ -z "$DEST" ]; then
+            echo "Original MainActivity.kt not found!"
+            exit 1
+          fi
+
+          cp "$SOURCE" "$DEST"
+          echo "New Pine Launcher screen applied!"
+
       - name: Add Microsoft Maven Repository
         run: |
           python3 - <<'PY'
           import glob
           import re
 
-          files = glob.glob(
-              'extracted/**/settings.gradle.kts',
-              recursive=True
-          )
+          files = glob.glob('extracted/**/settings.gradle.kts', recursive=True)
 
           if not files:
-              files = glob.glob(
-                  'extracted/**/settings.gradle',
-                  recursive=True
-              )
+              files = glob.glob('extracted/**/settings.gradle', recursive=True)
 
           if not files:
               raise SystemExit("settings.gradle not found")
@@ -75,7 +88,6 @@ jobs:
                   content = f.read()
 
               if "Duo-SDK-Feed/maven/v1" in content:
-                  print("Microsoft repository already exists:", path)
                   continue
 
               dep_match = re.search(
@@ -107,24 +119,14 @@ jobs:
                   )
 
                   if not repo_match:
-                      raise SystemExit(
-                          "Repositories block not found in " + path
-                      )
+                      raise SystemExit("Repositories block not found: " + path)
 
-                  insert_at = (
-                      dep_match.end() + repo_match.end()
-                  )
-
-                  content = (
-                      content[:insert_at]
-                      + repo
-                      + content[insert_at:]
-                  )
+                  insert_at = dep_match.end() + repo_match.end()
+                  content = content[:insert_at] + repo + content[insert_at:]
 
               with open(path, "w", encoding="utf-8") as f:
                   f.write(content)
 
-              print("Microsoft Maven repository added:", path)
           PY
 
       - name: Configure Microsoft Sign-In
@@ -135,15 +137,8 @@ jobs:
           import os
           import xml.etree.ElementTree as ET
 
-          gradle_files = glob.glob(
-              'extracted/**/app/build.gradle.kts',
-              recursive=True
-          )
-
-          manifest_files = glob.glob(
-              'extracted/**/app/src/main/AndroidManifest.xml',
-              recursive=True
-          )
+          gradle_files = glob.glob('extracted/**/app/build.gradle.kts', recursive=True)
+          manifest_files = glob.glob('extracted/**/app/src/main/AndroidManifest.xml', recursive=True)
 
           if not gradle_files or not manifest_files:
               raise SystemExit("Project files not found")
@@ -158,11 +153,7 @@ jobs:
 
           if dependency not in content:
               with open(gradle, "a", encoding="utf-8") as f:
-                  f.write(
-                      "\ndependencies {\n"
-                      "    " + dependency + "\n"
-                      "}\n"
-                  )
+                  f.write("\ndependencies {\n    " + dependency + "\n}\n")
 
           with open(manifest, "r", encoding="utf-8-sig") as f:
               xml_content = f.read().lstrip()
@@ -170,9 +161,7 @@ jobs:
           with open(manifest, "w", encoding="utf-8") as f:
               f.write(xml_content)
 
-          raw = os.path.join(
-              os.path.dirname(manifest), "res", "raw"
-          )
+          raw = os.path.join(os.path.dirname(manifest), "res", "raw")
           os.makedirs(raw, exist_ok=True)
 
           config = {
@@ -191,11 +180,7 @@ jobs:
               ]
           }
 
-          with open(
-              os.path.join(raw, "auth_config.json"),
-              "w",
-              encoding="utf-8"
-          ) as f:
+          with open(os.path.join(raw, "auth_config.json"), "w", encoding="utf-8") as f:
               json.dump(config, f, indent=2)
 
           android = "http://schemas.android.com/apk/res/android"
@@ -241,12 +226,7 @@ jobs:
                   f"{{{android}}}path": "/DtQuXucYhhudNaIP9tJG2ySmySA="
               })
 
-          tree.write(
-              manifest,
-              encoding="utf-8",
-              xml_declaration=True
-          )
-
+          tree.write(manifest, encoding="utf-8", xml_declaration=True)
           print("Microsoft configuration created!")
           PY
 
@@ -256,10 +236,7 @@ jobs:
           import glob
           import xml.etree.ElementTree as ET
 
-          files = glob.glob(
-              'extracted/**/app/src/main/AndroidManifest.xml',
-              recursive=True
-          )
+          files = glob.glob('extracted/**/app/src/main/AndroidManifest.xml', recursive=True)
 
           if not files:
               raise SystemExit("AndroidManifest.xml not found")
