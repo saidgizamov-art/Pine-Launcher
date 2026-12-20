@@ -34,7 +34,7 @@ jobs:
           mkdir -p extracted
           unzip -q PineLauncher-Project.zip -d extracted
 
-      - name: Validate Android Manifest
+      - name: Fix and Validate Android Manifest
         run: |
           python3 - <<'PY'
           import glob
@@ -49,13 +49,18 @@ jobs:
               raise SystemExit("AndroidManifest.xml not found")
 
           for file in files:
-              print("Checking:", file)
-              try:
-                  ET.parse(file)
-                  print("XML is valid!")
-              except ET.ParseError as e:
-                  print("XML ERROR:", e)
-                  raise
+              print("Fixing:", file)
+
+              with open(file, "r", encoding="utf-8-sig") as f:
+                  content = f.read()
+
+              content = content.lstrip()
+
+              with open(file, "w", encoding="utf-8") as f:
+                  f.write(content)
+
+              ET.parse(file)
+              print("XML is valid!")
           PY
 
       - name: Fix Java and Kotlin versions
