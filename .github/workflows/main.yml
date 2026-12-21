@@ -1,4 +1,3 @@
-
 name: Build Pine Launcher APK
 
 on:
@@ -57,7 +56,20 @@ jobs:
           fi
 
           cp "$SOURCE" "$DEST"
+
+          APP_GRADLE=$(find extracted -type f -path '*/app/build.gradle.kts' | head -1)
+
+          if [ -z "$APP_GRADLE" ]; then
+            echo "app/build.gradle.kts not found!"
+            exit 1
+          fi
+
+          if ! grep -q 'io.coil-kt:coil-compose' "$APP_GRADLE"; then
+            printf '\n\ndependencies {\n    implementation("io.coil-kt:coil-compose:2.7.0")\n}\n' >> "$APP_GRADLE"
+          fi
+
           echo "New Pine Launcher screen applied!"
+          echo "Coil dependency configured!"
 
       - name: Add Microsoft Maven Repository
         run: |
