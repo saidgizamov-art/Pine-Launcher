@@ -1,3 +1,4 @@
+
 name: Build Pine Launcher APK
 
 on:
@@ -142,6 +143,8 @@ jobs:
           PY
 
       - name: Configure Microsoft Sign-In
+        env:
+          MICROSOFT_CLIENT_ID: ${{ secrets.MICROSOFT_CLIENT_ID }}
         run: |
           python3 - <<'PY'
           import glob
@@ -176,11 +179,16 @@ jobs:
           raw = os.path.join(os.path.dirname(manifest), "res", "raw")
           os.makedirs(raw, exist_ok=True)
 
+          client_id = os.environ.get("MICROSOFT_CLIENT_ID", "").strip()
+
+          if not client_id:
+              raise SystemExit("MICROSOFT_CLIENT_ID secret is missing")
+
           config = {
-              "client_id": "df50f2f2-d91d-4d14-9b94-009cefa96998",
+              "client_id": client_id,
               "authorization_user_agent": "DEFAULT",
               "redirect_uri": "msauth://com.pinelauncher/DtQuXucYhhudNaIP9tJG2ySmySA%3D",
-              "account_mode": "SINGLE",
+              "account_mode": "MULTIPLE",
               "authorities": [
                   {
                       "type": "AAD",
