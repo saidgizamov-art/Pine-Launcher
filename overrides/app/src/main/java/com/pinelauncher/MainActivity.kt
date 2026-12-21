@@ -1,4 +1,3 @@
-
 package com.pinelauncher
 
 import android.content.pm.ActivityInfo
@@ -6,693 +5,237 @@ import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.Person
-import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.platform.LocalUriHandler
+import coil.compose.AsyncImage
 
-import com.microsoft.identity.client.AuthenticationCallback
-import com.microsoft.identity.client.IAccount
-import com.microsoft.identity.client.IAuthenticationResult
-import com.microsoft.identity.client.IPublicClientApplication
-import com.microsoft.identity.client.ISingleAccountPublicClientApplication
-import com.microsoft.identity.client.PublicClientApplication
-import com.microsoft.identity.client.SignInParameters
-import com.microsoft.identity.client.exception.MsalException
-
-private val PineGreen = Color(0xFF35A66B)
+private val Leaf = Color(0xFF3FA66B)
 private val PineGold = Color(0xFFFFC83D)
-private val DarkBackground = Color(0xFF101411)
-private val DarkPanel = Color(0xFF1A211C)
-private val MutedText = Color(0xFF9BA99F)
+private val Ink = Color(0xFF11170F)
+private val CardDark = Color(0xFF20291E)
+
+private enum class Page(val title: String) {
+    HOME("Главная"), INSTANCES("Экземпляры"), NEWS("Новости"),
+    SETTINGS("Настройки"), ABOUT("О приложении")
+}
 
 class MainActivity : ComponentActivity() {
-
-    private var msalApp: ISingleAccountPublicClientApplication? = null
-
-    private val accountName = mutableStateOf<String?>(null)
-
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-
         requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
-
-        initializeMicrosoft()
-
         setContent {
-            PineTheme {
-                PineApp(
-                    accountName = accountName.value,
-                    onLaunch = { launchMinecraft() },
-                    onMicrosoftSignIn = { signInMicrosoft() },
-                    onMicrosoftSignOut = { signOutMicrosoft() }
-                )
-            }
-        }
-    }
-
-    private fun initializeMicrosoft() {
-        PublicClientApplication.createSingleAccountPublicClientApplication(
-            this,
-            R.raw.auth_config,
-            object : IPublicClientApplication.ISingleAccountApplicationCreatedListener {
-
-                override fun onCreated(
-                    application: ISingleAccountPublicClientApplication
-                ) {
-                    msalApp = application
-                    loadMicrosoftAccount()
+            PineApp(
+                onLaunch = {
+                    val intent = packageManager.getLaunchIntentForPackage("com.mojang.minecraftpe")
+                    if (intent != null) startActivity(intent)
+                    else Toast.makeText(this, "Minecraft Bedrock не установлен", Toast.LENGTH_LONG).show()
                 }
-
-                override fun onError(exception: MsalException) {
-                    Toast.makeText(
-                        this@MainActivity,
-                        "Microsoft initialization failed: ${exception.message}",
-                        Toast.LENGTH_LONG
-                    ).show()
-                }
-            }
-        )
-    }
-
-    private fun loadMicrosoftAccount() {
-        msalApp?.getCurrentAccountAsync(
-            object : ISingleAccountPublicClientApplication.CurrentAccountCallback {
-
-                override fun onAccountLoaded(activeAccount: IAccount?) {
-                    accountName.value = activeAccount?.username
-                }
-
-                override fun onAccountChanged(
-                    priorAccount: IAccount?,
-                    currentAccount: IAccount?
-                ) {
-                    accountName.value = currentAccount?.username
-                }
-
-                override fun onError(exception: MsalException) {
-                    accountName.value = null
-                }
-            }
-        )
-    }
-
-    private fun signInMicrosoft() {
-        val app = msalApp
-
-        if (app == null) {
-            Toast.makeText(
-                this,
-                "Microsoft is still loading. Try again.",
-                Toast.LENGTH_LONG
-            ).show()
-            return
-        }
-
-        if (accountName.value != null) {
-            Toast.makeText(
-                this,
-                "A Microsoft account is already connected.",
-                Toast.LENGTH_LONG
-            ).show()
-            return
-        }
-
-        val parameters = SignInParameters.builder()
-            .withActivity(this)
-            .withScopes(listOf("User.Read"))
-            .withCallback(object : AuthenticationCallback {
-
-                override fun onSuccess(
-                    authenticationResult: IAuthenticationResult
-                ) {
-                    runOnUiThread {
-                        accountName.value =
-                            authenticationResult.account?.username
-
-                        Toast.makeText(
-                            this@MainActivity,
-                            "Microsoft account connected!",
-                            Toast.LENGTH_LONG
-                        ).show()
-                    }
-                }
-
-                override fun onError(exception: MsalException) {
-                    runOnUiThread {
-                        Toast.makeText(
-                            this@MainActivity,
-                            "Sign-in failed: ${exception.message}",
-                            Toast.LENGTH_LONG
-                        ).show()
-                    }
-                }
-
-                override fun onCancel() {
-                    runOnUiThread {
-                        Toast.makeText(
-                            this@MainActivity,
-                            "Sign-in cancelled.",
-                            Toast.LENGTH_SHORT
-                        ).show()
-                    }
-                }
-            })
-            .build()
-
-        app.signIn(parameters)
-    }
-
-    private fun signOutMicrosoft() {
-        val app = msalApp
-
-        if (app == null) return
-
-        app.signOut(
-            object : ISingleAccountPublicClientApplication.SignOutCallback {
-
-                override fun onSignOut() {
-                    runOnUiThread {
-                        accountName.value = null
-
-                        Toast.makeText(
-                            this@MainActivity,
-                            "Microsoft account disconnected.",
-                            Toast.LENGTH_LONG
-                        ).show()
-                    }
-                }
-
-                override fun onError(exception: MsalException) {
-                    runOnUiThread {
-                        Toast.makeText(
-                            this@MainActivity,
-                            "Sign-out failed: ${exception.message}",
-                            Toast.LENGTH_LONG
-                        ).show()
-                    }
-                }
-            }
-        )
-    }
-
-    private fun launchMinecraft() {
-        val intent = packageManager.getLaunchIntentForPackage(
-            "com.mojang.minecraftpe"
-        )
-
-        if (intent != null) {
-            startActivity(intent)
-        } else {
-            Toast.makeText(
-                this,
-                "Minecraft Bedrock is not installed.",
-                Toast.LENGTH_LONG
-            ).show()
-        }
-    }
-}
-
-@Composable
-fun PineTheme(content: @Composable () -> Unit) {
-    MaterialTheme(
-        colorScheme = darkColorScheme(
-            primary = PineGreen,
-            background = DarkBackground,
-            surface = DarkPanel,
-            onBackground = Color.White,
-            onSurface = Color.White
-        ),
-        content = content
-    )
-}
-
-@Composable
-fun PineappleIcon(modifier: Modifier = Modifier) {
-    Canvas(modifier = modifier) {
-        val w = size.width
-        val h = size.height
-
-        val leaves = Path().apply {
-            moveTo(w * 0.5f, h * 0.38f)
-            lineTo(w * 0.18f, h * 0.04f)
-            lineTo(w * 0.40f, h * 0.32f)
-            lineTo(w * 0.35f, h * 0.02f)
-            lineTo(w * 0.53f, h * 0.30f)
-            lineTo(w * 0.68f, h * 0.02f)
-            lineTo(w * 0.62f, h * 0.34f)
-            lineTo(w * 0.88f, h * 0.12f)
-            lineTo(w * 0.68f, h * 0.42f)
-            close()
-        }
-
-        drawPath(leaves, PineGreen)
-
-        drawOval(
-            color = PineGold,
-            topLeft = Offset(w * 0.22f, h * 0.32f),
-            size = Size(w * 0.56f, h * 0.62f)
-        )
-
-        val lineColor = Color(0xFFB88920)
-
-        for (i in 0..3) {
-            val y = h * (0.48f + i * 0.12f)
-            drawLine(
-                lineColor,
-                Offset(w * 0.32f, y),
-                Offset(w * 0.68f, y),
-                strokeWidth = 2.dp.toPx()
             )
         }
-
-        drawLine(
-            lineColor,
-            Offset(w * 0.40f, h * 0.40f),
-            Offset(w * 0.60f, h * 0.86f),
-            strokeWidth = 2.dp.toPx()
-        )
-
-        drawLine(
-            lineColor,
-            Offset(w * 0.60f, h * 0.40f),
-            Offset(w * 0.40f, h * 0.86f),
-            strokeWidth = 2.dp.toPx()
-        )
     }
 }
 
 @Composable
-fun PineApp(
-    accountName: String?,
-    onLaunch: () -> Unit,
-    onMicrosoftSignIn: () -> Unit,
-    onMicrosoftSignOut: () -> Unit
-) {
-    var selectedTab by remember { mutableStateOf("Home") }
-    var showSettings by remember { mutableStateOf(false) }
-    var showAccount by remember { mutableStateOf(false) }
-    var darkTheme by remember { mutableStateOf(true) }
+private fun PineApp(onLaunch: () -> Unit) {
+    var page by remember { mutableStateOf(Page.HOME) }
+    var dark by remember { mutableStateOf(true) }
+    val bg = if (dark) Ink else Color(0xFFFFFBEA)
+    val fg = if (dark) Color(0xFFF7F5E9) else Color(0xFF202719)
+    val panel = if (dark) CardDark else Color(0xFFFFF1C4)
+    val muted = if (dark) Color(0xFFB8C2AD) else Color(0xFF68745D)
 
-    val background = if (darkTheme) DarkBackground else Color(0xFFF3F5F3)
-    val panel = if (darkTheme) DarkPanel else Color.White
-    val foreground = if (darkTheme) Color.White else Color(0xFF172019)
-    val secondary = if (darkTheme) MutedText else Color(0xFF68756C)
-
-    Surface(
-        modifier = Modifier.fillMaxSize(),
-        color = background
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(horizontal = 28.dp, vertical = 16.dp)
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f),
-                horizontalArrangement = Arrangement.spacedBy(24.dp)
+    MaterialTheme(colorScheme = if (dark) darkColorScheme(primary = Leaf, secondary = PineGold, background = bg, surface = panel)
+                  else lightColorScheme(primary = Leaf, secondary = PineGold, background = bg, surface = panel)) {
+        Row(Modifier.fillMaxSize().background(bg).padding(18.dp)) {
+            Column(
+                Modifier.width(190.dp).fillMaxHeight().clip(RoundedCornerShape(22.dp))
+                    .background(panel).padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(7.dp)
             ) {
-                Column(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxHeight()
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        PineappleIcon(Modifier.size(42.dp))
-
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(5.dp)) {
+                    PineMark(38)
+                    Spacer(Modifier.width(9.dp))
+                    Column {
+                        Text("PINE", color = fg, fontWeight = FontWeight.Black, fontSize = 17.sp)
+                        Text("LAUNCHER", color = PineGold, fontWeight = FontWeight.Bold, fontSize = 10.sp)
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+                Page.values().forEach { item ->
+                    val selected = page == item
+                    Row(
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                            .background(if (selected) Leaf.copy(alpha = .22f) else Color.Transparent)
+                            .clickable { page = item }.padding(horizontal = 10.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            when (item) {
+                                Page.HOME -> Icons.Default.Home
+                                Page.INSTANCES -> Icons.Default.Folder
+                                Page.NEWS -> Icons.Default.Newspaper
+                                Page.SETTINGS -> Icons.Default.Settings
+                                Page.ABOUT -> Icons.Default.Info
+                            }, null, tint = if (selected) PineGold else muted, modifier = Modifier.size(19.dp)
+                        )
                         Spacer(Modifier.width(10.dp))
-
-                        Column {
-                            Text(
-                                "PINE LAUNCHER",
-                                color = foreground,
-                                fontSize = 19.sp,
-                                fontWeight = FontWeight.Black
-                            )
-
-                            Text(
-                                "BEDROCK EDITION",
-                                color = secondary,
-                                fontSize = 9.sp,
-                                letterSpacing = 2.sp
-                            )
-                        }
-                    }
-
-                    Spacer(Modifier.height(30.dp))
-
-                    Text(
-                        "WELCOME BACK",
-                        color = secondary,
-                        fontSize = 11.sp,
-                        letterSpacing = 2.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-
-                    Spacer(Modifier.height(8.dp))
-
-                    Text(
-                        "Your world.",
-                        color = foreground,
-                        fontSize = 34.sp,
-                        fontWeight = FontWeight.Black
-                    )
-
-                    Text(
-                        "Your rules.",
-                        color = PineGreen,
-                        fontSize = 34.sp,
-                        fontWeight = FontWeight.Black
-                    )
-
-                    Spacer(Modifier.height(20.dp))
-
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .background(panel, RoundedCornerShape(16.dp))
-                            .padding(16.dp)
-                    ) {
-                        Column {
-                            Text(
-                                "GAME",
-                                color = secondary,
-                                fontSize = 10.sp,
-                                letterSpacing = 2.sp
-                            )
-
-                            Spacer(Modifier.height(6.dp))
-
-                            Text(
-                                "Minecraft Bedrock",
-                                color = foreground,
-                                fontSize = 17.sp,
-                                fontWeight = FontWeight.Bold
-                            )
-
-                            Text(
-                                "Ready to play",
-                                color = PineGreen,
-                                fontSize = 11.sp
-                            )
-                        }
-                    }
-
-                    Spacer(Modifier.height(12.dp))
-
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .background(panel, RoundedCornerShape(16.dp))
-                            .clickable {
-                                showAccount = true
-                                selectedTab = "Accounts"
-                            }
-                            .padding(16.dp)
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(
-                                Icons.Default.Person,
-                                contentDescription = null,
-                                tint = PineGreen
-                            )
-
-                            Spacer(Modifier.width(12.dp))
-
-                            Column(Modifier.weight(1f)) {
-                                Text(
-                                    "MICROSOFT ACCOUNT",
-                                    color = secondary,
-                                    fontSize = 9.sp
-                                )
-
-                                Text(
-                                    accountName ?: "Add your account",
-                                    color = foreground,
-                                    fontWeight = FontWeight.Bold
-                                )
-                            }
-
-                            Text(
-                                if (accountName != null) "CONNECTED" else "ADD  +",
-                                color = PineGreen,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
+                        Text(item.title, color = if (selected) fg else muted, fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium, fontSize = 13.sp)
                     }
                 }
-
-                Column(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxHeight(),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(150.dp)
-                            .background(
-                                PineGreen.copy(alpha = 0.10f),
-                                CircleShape
-                            ),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        PineappleIcon(Modifier.size(105.dp))
-                    }
-
-                    Spacer(Modifier.height(16.dp))
-
-                    Text(
-                        "MINECRAFT",
-                        color = foreground,
-                        fontSize = 27.sp,
-                        fontWeight = FontWeight.Black,
-                        letterSpacing = 2.sp
-                    )
-
-                    Text(
-                        "BEDROCK EDITION",
-                        color = secondary,
-                        fontSize = 11.sp,
-                        letterSpacing = 3.sp
-                    )
-
-                    Spacer(Modifier.height(24.dp))
-
-                    Button(
-                        onClick = onLaunch,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(58.dp),
-                        shape = RoundedCornerShape(14.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = PineGreen,
-                            contentColor = Color.White
-                        )
-                    ) {
-                        Text(
-                            "▶   PLAY NOW",
-                            fontSize = 17.sp,
-                            fontWeight = FontWeight.Black,
-                            letterSpacing = 2.sp
-                        )
-                    }
-
-                    Spacer(Modifier.height(10.dp))
-
-                    Text(
-                        "Launch Minecraft Bedrock",
-                        color = secondary,
-                        fontSize = 10.sp
-                    )
-                }
+                Spacer(Modifier.weight(1f))
+                Text("PINE LAUNCHER  •  0.2.0", color = muted, fontSize = 9.sp)
             }
 
-            Spacer(Modifier.height(12.dp))
-
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(58.dp)
-                    .background(panel, RoundedCornerShape(18.dp))
-                    .padding(horizontal = 12.dp),
-                horizontalArrangement = Arrangement.SpaceEvenly,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                BottomItem(
-                    title = "Home",
-                    selected = selectedTab == "Home",
-                    icon = {
-                        Icon(Icons.Default.Home, contentDescription = null)
-                    },
-                    onClick = {
-                        selectedTab = "Home"
-                        showSettings = false
-                        showAccount = false
-                    }
-                )
-
-                BottomItem(
-                    title = "Accounts",
-                    selected = selectedTab == "Accounts",
-                    icon = {
-                        Icon(Icons.Default.Person, contentDescription = null)
-                    },
-                    onClick = {
-                        selectedTab = "Accounts"
-                        showAccount = true
-                        showSettings = false
-                    }
-                )
-
-                BottomItem(
-                    title = "Settings",
-                    selected = selectedTab == "Settings",
-                    icon = {
-                        Icon(Icons.Default.Settings, contentDescription = null)
-                    },
-                    onClick = {
-                        selectedTab = "Settings"
-                        showSettings = true
-                        showAccount = false
-                    }
-                )
+            Spacer(Modifier.width(18.dp))
+            Column(Modifier.weight(1f).fillMaxHeight()) {
+                Text(page.title.uppercase(), color = fg, fontWeight = FontWeight.Black, fontSize = 23.sp)
+                Text("ТВОЙ МИР. ТВОИ ПРАВИЛА.", color = Leaf, fontWeight = FontWeight.Bold, fontSize = 10.sp)
+                Spacer(Modifier.height(16.dp))
+                when (page) {
+                    Page.HOME -> HomePage(fg, muted, panel, onLaunch)
+                    Page.INSTANCES -> InstancesPage(fg, muted, panel)
+                    Page.NEWS -> NewsPage(fg, muted, panel)
+                    Page.SETTINGS -> SettingsPage(fg, muted, dark) { dark = it }
+                    Page.ABOUT -> AboutPage(fg, muted, panel)
+                }
             }
         }
-    }
-
-    if (showSettings) {
-        AlertDialog(
-            onDismissRequest = {
-                showSettings = false
-                selectedTab = "Home"
-            },
-            title = { Text("Settings") },
-            text = {
-                Column {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            "Dark theme",
-                            modifier = Modifier.weight(1f)
-                        )
-
-                        Switch(
-                            checked = darkTheme,
-                            onCheckedChange = { darkTheme = it }
-                        )
-                    }
-
-                    Spacer(Modifier.height(12.dp))
-
-                    Text("Pine Launcher 0.1.0")
-                    Text("Developer: saidgizamov-art")
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    showSettings = false
-                    selectedTab = "Home"
-                }) {
-                    Text("DONE")
-                }
-            }
-        )
-    }
-
-    if (showAccount) {
-        AlertDialog(
-            onDismissRequest = {
-                showAccount = false
-                selectedTab = "Home"
-            },
-            title = { Text("Microsoft Account") },
-            text = {
-                Text(
-                    if (accountName != null) {
-                        "Connected account:\n$accountName"
-                    } else {
-                        "Connect your Microsoft account to continue."
-                    }
-                )
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    showAccount = false
-
-                    if (accountName != null) {
-                        onMicrosoftSignOut()
-                    } else {
-                        onMicrosoftSignIn()
-                    }
-                }) {
-                    Text(
-                        if (accountName != null) "SIGN OUT" else "SIGN IN"
-                    )
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = {
-                    showAccount = false
-                    selectedTab = "Home"
-                }) {
-                    Text("CANCEL")
-                }
-            }
-        )
     }
 }
 
 @Composable
-fun BottomItem(
-    title: String,
-    selected: Boolean,
-    icon: @Composable () -> Unit,
-    onClick: () -> Unit
-) {
-    val tint = if (selected) PineGreen else MutedText
-
-    Row(
-        modifier = Modifier
-            .clip(RoundedCornerShape(12.dp))
-            .clickable(onClick = onClick)
-            .padding(horizontal = 18.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        CompositionLocalProvider(
-            LocalContentColor provides tint
-        ) {
-            icon()
+private fun HomePage(fg: Color, muted: Color, panel: Color, onLaunch: () -> Unit) {
+    Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(18.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text("Привет, игрок!", color = fg, fontSize = 28.sp, fontWeight = FontWeight.Black)
+            Text("Тропический старт для твоих приключений в Minecraft Bedrock.", color = muted, fontSize = 13.sp)
+            Card(colors = CardDefaults.cardColors(containerColor = panel), shape = RoundedCornerShape(18.dp)) {
+                Column(Modifier.padding(16.dp)) {
+                    Text("БЫСТРЫЙ ЗАПУСК", color = PineGold, fontWeight = FontWeight.Bold, fontSize = 11.sp)
+                    Spacer(Modifier.height(8.dp))
+                    Text("Minecraft Bedrock Edition", color = fg, fontWeight = FontWeight.Bold, fontSize = 18.sp)
+                    Spacer(Modifier.height(12.dp))
+                    Button(onClick = onLaunch, colors = ButtonDefaults.buttonColors(containerColor = Leaf), modifier = Modifier.fillMaxWidth()) {
+                        Icon(Icons.Default.PlayArrow, null)
+                        Spacer(Modifier.width(6.dp))
+                        Text("ИГРАТЬ", fontWeight = FontWeight.Black)
+                    }
+                }
+            }
         }
+        Box(Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(24.dp)).background(panel), contentAlignment = Alignment.Center) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                PineMark(116)
+                Spacer(Modifier.height(12.dp))
+                Text("PINE LAUNCHER", color = fg, fontWeight = FontWeight.Black, fontSize = 20.sp)
+                Text("Расти. Исследуй. Играй.", color = muted, fontSize = 12.sp)
+            }
+        }
+    }
+}
 
-        Spacer(Modifier.width(7.dp))
+@Composable
+private fun InstancesPage(fg: Color, muted: Color, panel: Color) {
+    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text("Управляй игровыми профилями и установками.", color = muted, fontSize = 12.sp)
+        Card(colors = CardDefaults.cardColors(containerColor = panel), shape = RoundedCornerShape(16.dp)) {
+            Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                PineMark(42)
+                Spacer(Modifier.width(14.dp))
+                Column(Modifier.weight(1f)) {
+                    Text("Minecraft Bedrock", color = fg, fontWeight = FontWeight.Bold)
+                    Text("Установленный экземпляр • Android", color = muted, fontSize = 11.sp)
+                }
+                Text("ОБНАРУЖЕНИЕ", color = Leaf, fontWeight = FontWeight.Bold, fontSize = 9.sp)
+            }
+        }
+        Text("Пока отображается установленная версия Minecraft. Управление отдельными сборками будет добавлено позже.", color = muted, fontSize = 11.sp)
+    }
+}
 
-        Text(
-            title,
-            color = tint,
-            fontSize = 12.sp,
-            fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal
-        )
+@Composable
+private fun NewsPage(fg: Color, muted: Color, panel: Color) {
+    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Card(colors = CardDefaults.cardColors(containerColor = panel), shape = RoundedCornerShape(16.dp)) {
+            Column(Modifier.padding(18.dp)) {
+                Text("НОВОСТИ PINE LAUNCHER", color = PineGold, fontWeight = FontWeight.Bold, fontSize = 11.sp)
+                Spacer(Modifier.height(8.dp))
+                Text("Тропическое обновление интерфейса", color = fg, fontWeight = FontWeight.Bold, fontSize = 18.sp)
+                Text("Добавлена навигация по разделам, обновлена цветовая тема и оформлен профиль разработчика.", color = muted, fontSize = 12.sp)
+            }
+        }
+        Text("Лента новостей пока локальная. Онлайн-источник новостей не подключён.", color = muted, fontSize = 11.sp)
+    }
+}
+
+@Composable
+private fun SettingsPage(fg: Color, muted: Color, dark: Boolean, onDarkChange: (Boolean) -> Unit) {
+    Card(colors = CardDefaults.cardColors(containerColor = if (dark) CardDark else Color(0xFFFFF1C4)), shape = RoundedCornerShape(16.dp)) {
+        Column(Modifier.fillMaxWidth().padding(18.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Тёмная тема", color = fg, fontWeight = FontWeight.Bold)
+                    Text("Переключение оформления приложения", color = muted, fontSize = 11.sp)
+                }
+                Switch(checked = dark, onCheckedChange = onDarkChange)
+            }
+            HorizontalDivider(Modifier.padding(vertical = 12.dp), color = muted.copy(alpha = .25f))
+            Text("Версия приложения: 0.2.0", color = fg, fontSize = 12.sp)
+            Text("Minecraft Bedrock запускается из уже установленного приложения.", color = muted, fontSize = 11.sp)
+        }
+    }
+}
+
+@Composable
+private fun AboutPage(fg: Color, muted: Color, panel: Color) {
+    val uriHandler = LocalUriHandler.current
+    Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(18.dp)) {
+        Card(Modifier.weight(1f), colors = CardDefaults.cardColors(containerColor = panel), shape = RoundedCornerShape(20.dp)) {
+            Column(Modifier.fillMaxWidth().padding(18.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                AsyncImage(
+                    model = "https://github.com/saidgizamov-art.png",
+                    contentDescription = "GitHub avatar",
+                    modifier = Modifier.size(86.dp).clip(CircleShape)
+                )
+                Spacer(Modifier.height(10.dp))
+                Text("TheBigNose", color = fg, fontWeight = FontWeight.Black, fontSize = 21.sp)
+                Text("@saidgizamov-art", color = Leaf, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                Text("Разработчик Pine Launcher", color = muted, fontSize = 11.sp)
+                Spacer(Modifier.height(10.dp))
+                TextButton(onClick = { uriHandler.openUri("https://github.com/saidgizamov-art") }) {
+                    Text("github.com/saidgizamov-art", color = PineGold, fontSize = 11.sp)
+                }
+            }
+        }
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            PineMark(76)
+            Text("Pine Launcher", color = fg, fontWeight = FontWeight.Black, fontSize = 22.sp)
+            Text("Android launcher companion for Minecraft Bedrock.", color = muted, fontSize = 12.sp)
+            Text("Создано с ананасовым настроением 🍍", color = PineGold, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+        }
+    }
+}
+
+@Composable
+private fun PineMark(size: Int) {
+    Box(Modifier.size(size.dp), contentAlignment = Alignment.Center) {
+        Text("🍍", fontSize = (size * .72f).sp)
     }
 }
