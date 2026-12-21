@@ -1,19 +1,21 @@
 
 package com.pinelauncher
 
+import android.content.Intent
 import android.content.pm.ActivityInfo
+import android.net.Uri
 import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
-import androidx.compose.foundation.background
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
@@ -24,11 +26,19 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.platform.LocalUriHandler
 import coil.compose.AsyncImage
+import com.microsoft.identity.client.AcquireTokenParameters
+import com.microsoft.identity.client.AuthenticationCallback
+import com.microsoft.identity.client.IAccount
+import com.microsoft.identity.client.IAuthenticationResult
+import com.microsoft.identity.client.IMultipleAccountPublicClientApplication
+import com.microsoft.identity.client.IPublicClientApplication
+import com.microsoft.identity.client.PublicClientApplication
+import com.microsoft.identity.client.exception.MsalException
 
 private val Leaf = Color(0xFF3FA66B)
 private val PineGold = Color(0xFFFFC83D)
@@ -38,23 +48,53 @@ private val CardDark = Color(0xFF20291E)
 private enum class Page(val title: String) {
     HOME("Главная"),
     INSTANCES("Экземпляры"),
+    ACCOUNTS("Microsoft-аккаунты"),
     NEWS("Новости"),
     SETTINGS("Настройки"),
     ABOUT("О приложении")
 }
 
 class MainActivity : ComponentActivity() {
+
+    private var microsoftApp by
+        mutableStateOf<IMultipleAccountPublicClientApplication?>(null)
+
+    private var microsoftInitError by
+        mutableStateOf<String?>(null)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+        requestedOrientation =
+            ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+
+        PublicClientApplication.createMultipleAccountPublicClientApplication(
+            applicationContext,
+            R.raw.auth_config,
+            object : IPublicClientApplication
+                .IMultipleAccountApplicationCreatedListener {
+
+                override fun onCreated(
+                    application: IMultipleAccountPublicClientApplication
+                ) {
+                    microsoftApp = application
+                }
+
+                override fun onError(exception: MsalException) {
+                    microsoftInitError =
+                        exception.message ?: "Ошибка подключения Microsoft"
+                }
+            }
+        )
 
         setContent {
             PineApp(
+                microsoftApp = microsoftApp,
+                microsoftInitError = microsoftInitError,
+                activity = this,
                 onLaunch = {
-                    val intent = packageManager.getLaunchIntentForPackage(
-                        "com.mojang.minecraftpe"
-                    )
+                    val intent = packageManager
+                        .getLaunchIntentForPackage("com.mojang.minecraftpe")
 
                     if (intent != null) {
                         startActivity(intent)
@@ -72,7 +112,12 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-private fun PineApp(onLaunch: () -> Unit) {
+private fun PineApp(
+    microsoftApp: IMultipleAccountPublicClientApplication?,
+    microsoftInitError: String?,
+    activity: ComponentActivity,
+    onLaunch: () -> Unit
+) {
     var page by remember { mutableStateOf(Page.HOME) }
     var dark by remember { mutableStateOf(true) }
 
@@ -104,11 +149,9 @@ private fun PineApp(onLaunch: () -> Unit) {
                 .background(bg)
                 .padding(18.dp)
         ) {
-
-            // ЛЕВОЕ МЕНЮ С ПРОКРУТКОЙ
             Column(
                 Modifier
-                    .width(190.dp)
+                    .width(205.dp)
                     .fillMaxHeight()
                     .clip(RoundedCornerShape(22.dp))
                     .background(panel)
@@ -116,16 +159,12 @@ private fun PineApp(onLaunch: () -> Unit) {
                     .padding(12.dp),
                 verticalArrangement = Arrangement.spacedBy(7.dp)
             ) {
-
-                // Логотип
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.padding(5.dp)
                 ) {
                     PineMark(38)
-
                     Spacer(Modifier.width(9.dp))
-
                     Column {
                         Text(
                             "PINE",
@@ -133,7 +172,6 @@ private fun PineApp(onLaunch: () -> Unit) {
                             fontWeight = FontWeight.Black,
                             fontSize = 17.sp
                         )
-
                         Text(
                             "LAUNCHER",
                             color = PineGold,
@@ -145,7 +183,6 @@ private fun PineApp(onLaunch: () -> Unit) {
 
                 Spacer(Modifier.height(8.dp))
 
-                // Кнопки разделов
                 Page.values().forEach { item ->
                     val selected = page == item
 
@@ -157,20 +194,15 @@ private fun PineApp(onLaunch: () -> Unit) {
                                 if (selected) Leaf.copy(alpha = .22f)
                                 else Color.Transparent
                             )
-                            .clickable {
-                                page = item
-                            }
-                            .padding(
-                                horizontal = 10.dp,
-                                vertical = 12.dp
-                            ),
+                            .clickable { page = item }
+                            .padding(horizontal = 10.dp, vertical = 12.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-
                         Icon(
                             when (item) {
                                 Page.HOME -> Icons.Default.Home
                                 Page.INSTANCES -> Icons.Default.Folder
+                                Page.ACCOUNTS -> Icons.Default.AccountCircle
                                 Page.NEWS -> Icons.Default.Newspaper
                                 Page.SETTINGS -> Icons.Default.Settings
                                 Page.ABOUT -> Icons.Default.Info
@@ -190,7 +222,7 @@ private fun PineApp(onLaunch: () -> Unit) {
                             } else {
                                 FontWeight.Medium
                             },
-                            fontSize = 13.sp
+                            fontSize = 12.sp
                         )
                     }
                 }
@@ -198,26 +230,20 @@ private fun PineApp(onLaunch: () -> Unit) {
                 Spacer(Modifier.height(12.dp))
 
                 Text(
-                    "PINE LAUNCHER  •  0.2.0",
+                    "PINE LAUNCHER • 0.3.0",
                     color = muted,
                     fontSize = 9.sp
                 )
 
-                Spacer(Modifier.height(6.dp))
-
-                // Профиль автора
                 Row(
                     Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(12.dp))
                         .background(Leaf.copy(alpha = .14f))
-                        .clickable {
-                            page = Page.ABOUT
-                        }
+                        .clickable { page = Page.ABOUT }
                         .padding(9.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-
                     Box(
                         Modifier
                             .size(30.dp)
@@ -241,7 +267,6 @@ private fun PineApp(onLaunch: () -> Unit) {
                             fontWeight = FontWeight.Bold,
                             fontSize = 11.sp
                         )
-
                         Text(
                             "Автор приложения",
                             color = muted,
@@ -253,13 +278,11 @@ private fun PineApp(onLaunch: () -> Unit) {
 
             Spacer(Modifier.width(18.dp))
 
-            // ОСНОВНАЯ ЧАСТЬ
             Column(
                 Modifier
                     .weight(1f)
                     .fillMaxHeight()
             ) {
-
                 Text(
                     page.title.uppercase(),
                     color = fg,
@@ -279,10 +302,18 @@ private fun PineApp(onLaunch: () -> Unit) {
                 when (page) {
                     Page.HOME -> HomePage(fg, muted, panel, onLaunch)
                     Page.INSTANCES -> InstancesPage(fg, muted, panel)
+                    Page.ACCOUNTS -> MicrosoftAccountsPage(
+                        fg = fg,
+                        muted = muted,
+                        panel = panel,
+                        activity = activity,
+                        microsoftApp = microsoftApp,
+                        initError = microsoftInitError
+                    )
                     Page.NEWS -> NewsPage(fg, muted, panel)
-                    Page.SETTINGS -> SettingsPage(fg, muted, dark) {
-                        dark = it
-                    }
+                    Page.SETTINGS -> SettingsPage(
+                        fg, muted, dark
+                    ) { dark = it }
                     Page.ABOUT -> AboutPage(fg, muted, panel)
                 }
             }
@@ -302,12 +333,10 @@ private fun HomePage(
         horizontalArrangement = Arrangement.spacedBy(18.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-
         Column(
             Modifier.weight(1f),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-
             Text(
                 "Привет, игрок!",
                 color = fg,
@@ -322,13 +351,10 @@ private fun HomePage(
             )
 
             Card(
-                colors = CardDefaults.cardColors(
-                    containerColor = panel
-                ),
+                colors = CardDefaults.cardColors(containerColor = panel),
                 shape = RoundedCornerShape(18.dp)
             ) {
                 Column(Modifier.padding(16.dp)) {
-
                     Text(
                         "БЫСТРЫЙ ЗАПУСК",
                         color = PineGold,
@@ -356,10 +382,7 @@ private fun HomePage(
                     ) {
                         Icon(Icons.Default.PlayArrow, null)
                         Spacer(Modifier.width(6.dp))
-                        Text(
-                            "ИГРАТЬ",
-                            fontWeight = FontWeight.Black
-                        )
+                        Text("ИГРАТЬ", fontWeight = FontWeight.Black)
                     }
                 }
             }
@@ -376,14 +399,12 @@ private fun HomePage(
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 PineMark(116)
                 Spacer(Modifier.height(12.dp))
-
                 Text(
                     "PINE LAUNCHER",
                     color = fg,
                     fontWeight = FontWeight.Black,
                     fontSize = 20.sp
                 )
-
                 Text(
                     "Расти. Исследуй. Играй.",
                     color = muted,
@@ -404,7 +425,6 @@ private fun InstancesPage(
         Modifier.fillMaxSize(),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-
         Text(
             "Управляй игровыми профилями и установками.",
             color = muted,
@@ -412,18 +432,13 @@ private fun InstancesPage(
         )
 
         Card(
-            colors = CardDefaults.cardColors(
-                containerColor = panel
-            ),
+            colors = CardDefaults.cardColors(containerColor = panel),
             shape = RoundedCornerShape(16.dp)
         ) {
             Row(
-                Modifier
-                    .fillMaxWidth()
-                    .padding(16.dp),
+                Modifier.fillMaxWidth().padding(16.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-
                 PineMark(42)
                 Spacer(Modifier.width(14.dp))
 
@@ -433,7 +448,6 @@ private fun InstancesPage(
                         color = fg,
                         fontWeight = FontWeight.Bold
                     )
-
                     Text(
                         "Установленный экземпляр • Android",
                         color = muted,
@@ -451,9 +465,310 @@ private fun InstancesPage(
         }
 
         Text(
-            "Пока отображается установленная версия Minecraft. Управление отдельными сборками будет добавлено позже.",
+            "Пока отображается установленная версия Minecraft.",
             color = muted,
             fontSize = 11.sp
+        )
+    }
+}
+
+@Composable
+private fun MicrosoftAccountsPage(
+    fg: Color,
+    muted: Color,
+    panel: Color,
+    activity: ComponentActivity,
+    microsoftApp: IMultipleAccountPublicClientApplication?,
+    initError: String?
+) {
+    var accounts by remember {
+        mutableStateOf<List<IAccount>>(emptyList())
+    }
+
+    var activeUsername by remember {
+        mutableStateOf(
+            activity.getPreferences(0)
+                .getString("active_microsoft_username", null)
+        )
+    }
+
+    var status by remember {
+        mutableStateOf("Подключаем Microsoft…")
+    }
+
+    fun saveActive(username: String?) {
+        activeUsername = username
+        activity.getPreferences(0).edit()
+            .putString("active_microsoft_username", username)
+            .apply()
+    }
+
+    fun refreshAccounts() {
+        val app = microsoftApp ?: return
+
+        app.getAccounts(
+            object : IPublicClientApplication.LoadAccountsCallback {
+                override fun onTaskCompleted(result: List<IAccount>) {
+                    accounts = result
+
+                    if (
+                        activeUsername == null ||
+                        result.none { it.username == activeUsername }
+                    ) {
+                        saveActive(result.firstOrNull()?.username)
+                    }
+
+                    status = if (result.isEmpty()) {
+                        "Аккаунты ещё не добавлены"
+                    } else {
+                        "Найдено аккаунтов: ${result.size}"
+                    }
+                }
+
+                override fun onError(exception: MsalException) {
+                    status = exception.message
+                        ?: "Не удалось загрузить аккаунты"
+                }
+            }
+        )
+    }
+
+    LaunchedEffect(microsoftApp) {
+        if (microsoftApp != null) {
+            refreshAccounts()
+        } else {
+            status = initError ?: "Инициализация Microsoft…"
+        }
+    }
+
+    Column(
+        Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Card(
+            colors = CardDefaults.cardColors(containerColor = panel),
+            shape = RoundedCornerShape(18.dp)
+        ) {
+            Column(
+                Modifier.fillMaxWidth().padding(16.dp)
+            ) {
+                Text(
+                    "MICROSOFT ACCOUNT",
+                    color = PineGold,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 11.sp
+                )
+
+                Spacer(Modifier.height(6.dp))
+
+                Text(
+                    "Управление аккаунтами",
+                    color = fg,
+                    fontWeight = FontWeight.Black,
+                    fontSize = 20.sp
+                )
+
+                Spacer(Modifier.height(5.dp))
+
+                Text(status, color = muted, fontSize = 12.sp)
+
+                if (initError != null) {
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        initError,
+                        color = MaterialTheme.colorScheme.error,
+                        fontSize = 11.sp
+                    )
+                }
+
+                Spacer(Modifier.height(12.dp))
+
+                Button(
+                    onClick = {
+                        val app = microsoftApp
+
+                        if (app == null) {
+                            status = initError
+                                ?: "Microsoft SDK ещё загружается"
+                        } else {
+                            val parameters =
+                                AcquireTokenParameters.Builder()
+                                    .startAuthorizationFromActivity(activity)
+                                    .withScopes(listOf("User.Read"))
+                                    .withCallback(
+                                        object : AuthenticationCallback {
+                                            override fun onSuccess(
+                                                authenticationResult: IAuthenticationResult
+                                            ) {
+                                                val username =
+                                                    authenticationResult.account.username
+
+                                                saveActive(username)
+
+                                                status =
+                                                    "Вход выполнен: ${username ?: "Microsoft account"}"
+
+                                                refreshAccounts()
+                                            }
+
+                                            override fun onError(
+                                                exception: MsalException
+                                            ) {
+                                                status = exception.message
+                                                    ?: "Ошибка входа Microsoft"
+                                            }
+
+                                            override fun onCancel() {
+                                                status = "Вход отменён"
+                                            }
+                                        }
+                                    )
+                                    .build()
+
+                            app.acquireToken(parameters)
+                        }
+                    },
+                    enabled = microsoftApp != null,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = Leaf
+                    )
+                ) {
+                    Icon(Icons.Default.Login, contentDescription = null)
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        "ДОБАВИТЬ MICROSOFT-АККАУНТ",
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+
+                TextButton(
+                    onClick = {
+                        activity.startActivity(
+                            Intent(
+                                Intent.ACTION_VIEW,
+                                Uri.parse("https://signup.live.com/")
+                            )
+                        )
+                    }
+                ) {
+                    Text(
+                        "Создать аккаунт Microsoft",
+                        color = PineGold
+                    )
+                }
+            }
+        }
+
+        Text(
+            "СОХРАНЁННЫЕ АККАУНТЫ",
+            color = PineGold,
+            fontWeight = FontWeight.Bold,
+            fontSize = 11.sp
+        )
+
+        if (accounts.isEmpty()) {
+            Text(
+                "Здесь появятся аккаунты после первого успешного входа.",
+                color = muted,
+                fontSize = 12.sp
+            )
+        }
+
+        accounts.forEach { account ->
+            val selected = account.username == activeUsername
+
+            Card(
+                colors = CardDefaults.cardColors(containerColor = panel),
+                shape = RoundedCornerShape(14.dp)
+            ) {
+                Row(
+                    Modifier.fillMaxWidth().padding(13.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        Icons.Default.AccountCircle,
+                        contentDescription = null,
+                        tint = if (selected) Leaf else muted,
+                        modifier = Modifier.size(32.dp)
+                    )
+
+                    Spacer(Modifier.width(10.dp))
+
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            account.username ?: "Microsoft account",
+                            color = fg,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 13.sp
+                        )
+
+                        Text(
+                            if (selected) "Выбран в Pine Launcher"
+                            else "Сохранён в лаунчере",
+                            color = muted,
+                            fontSize = 10.sp
+                        )
+                    }
+
+                    if (selected) {
+                        Text(
+                            "АКТИВЕН",
+                            color = Leaf,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 9.sp
+                        )
+                    } else {
+                        TextButton(
+                            onClick = {
+                                saveActive(account.username)
+                            }
+                        ) {
+                            Text("Выбрать")
+                        }
+                    }
+
+                    IconButton(
+                        onClick = {
+                            microsoftApp?.removeAccount(
+                                account,
+                                object :
+                                    IMultipleAccountPublicClientApplication.RemoveAccountCallback {
+
+                                    override fun onRemoved() {
+                                        if (activeUsername == account.username) {
+                                            saveActive(null)
+                                        }
+
+                                        status = "Аккаунт удалён"
+                                        refreshAccounts()
+                                    }
+
+                                    override fun onError(
+                                        exception: MsalException
+                                    ) {
+                                        status = exception.message
+                                            ?: "Не удалось удалить аккаунт"
+                                    }
+                                }
+                            )
+                        }
+                    ) {
+                        Icon(
+                            Icons.Default.DeleteOutline,
+                            contentDescription = "Удалить аккаунт",
+                            tint = MaterialTheme.colorScheme.error
+                        )
+                    }
+                }
+            }
+        }
+
+        Text(
+            "Важно: выбор здесь сохраняет активный профиль в лаунчере. Переключение игрового профиля Minecraft потребует отдельной интеграции Xbox Live и Minecraft Services.",
+            color = muted,
+            fontSize = 10.sp
         )
     }
 }
@@ -468,15 +783,11 @@ private fun NewsPage(
         Modifier.fillMaxSize(),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-
         Card(
-            colors = CardDefaults.cardColors(
-                containerColor = panel
-            ),
+            colors = CardDefaults.cardColors(containerColor = panel),
             shape = RoundedCornerShape(16.dp)
         ) {
             Column(Modifier.padding(18.dp)) {
-
                 Text(
                     "НОВОСТИ PINE LAUNCHER",
                     color = PineGold,
@@ -494,7 +805,7 @@ private fun NewsPage(
                 )
 
                 Text(
-                    "Добавлена навигация по разделам, обновлена цветовая тема и оформлен профиль разработчика.",
+                    "Добавлены управление Microsoft-аккаунтами и обновлённая навигация.",
                     color = muted,
                     fontSize = 12.sp
                 )
@@ -502,7 +813,7 @@ private fun NewsPage(
         }
 
         Text(
-            "Лента новостей пока локальная. Онлайн-источник новостей не подключён.",
+            "Лента новостей пока локальная.",
             color = muted,
             fontSize = 11.sp
         )
@@ -523,20 +834,15 @@ private fun SettingsPage(
         shape = RoundedCornerShape(16.dp)
     ) {
         Column(
-            Modifier
-                .fillMaxWidth()
-                .padding(18.dp)
+            Modifier.fillMaxWidth().padding(18.dp)
         ) {
-
             Row(verticalAlignment = Alignment.CenterVertically) {
-
                 Column(Modifier.weight(1f)) {
                     Text(
                         "Тёмная тема",
                         color = fg,
                         fontWeight = FontWeight.Bold
                     )
-
                     Text(
                         "Переключение оформления приложения",
                         color = muted,
@@ -556,7 +862,7 @@ private fun SettingsPage(
             )
 
             Text(
-                "Версия приложения: 0.2.0",
+                "Версия приложения: 0.3.0",
                 color = fg,
                 fontSize = 12.sp
             )
@@ -583,21 +889,15 @@ private fun AboutPage(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(18.dp)
     ) {
-
         Card(
             Modifier.weight(1.15f),
-            colors = CardDefaults.cardColors(
-                containerColor = panel
-            ),
+            colors = CardDefaults.cardColors(containerColor = panel),
             shape = RoundedCornerShape(20.dp)
         ) {
             Column(
-                Modifier
-                    .fillMaxWidth()
-                    .padding(18.dp),
+                Modifier.fillMaxWidth().padding(18.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-
                 Box(
                     Modifier
                         .size(94.dp)
@@ -605,7 +905,6 @@ private fun AboutPage(
                         .background(Leaf.copy(alpha = .22f)),
                     contentAlignment = Alignment.Center
                 ) {
-
                     Text(
                         "T",
                         color = PineGold,
@@ -615,7 +914,7 @@ private fun AboutPage(
 
                     AsyncImage(
                         model = "https://github.com/saidgizamov-art.png",
-                        contentDescription = "Аватар автора на GitHub",
+                        contentDescription = "Аватар автора",
                         modifier = Modifier
                             .fillMaxSize()
                             .clip(CircleShape)
@@ -667,10 +966,7 @@ private fun AboutPage(
                 ) {
                     Icon(Icons.Default.Code, contentDescription = null)
                     Spacer(Modifier.width(7.dp))
-                    Text(
-                        "ОТКРЫТЬ GITHUB",
-                        fontWeight = FontWeight.Bold
-                    )
+                    Text("ОТКРЫТЬ GITHUB")
                 }
             }
         }
@@ -679,7 +975,6 @@ private fun AboutPage(
             Modifier.weight(1f),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-
             PineMark(82)
 
             Text(
@@ -711,11 +1006,9 @@ private fun AboutPage(
     }
 }
 
-// РИСОВАННЫЙ АНАНАС
 @Composable
 private fun PineMark(size: Int) {
     Canvas(Modifier.size(size.dp)) {
-
         val w = this.size.width
         val h = this.size.height
         val cx = w * .5f
@@ -734,12 +1027,10 @@ private fun PineMark(size: Int) {
         drawOval(
             PineGold,
             topLeft = androidx.compose.ui.geometry.Offset(
-                w * .22f,
-                h * .28f
+                w * .22f, h * .28f
             ),
             size = androidx.compose.ui.geometry.Size(
-                w * .56f,
-                h * .66f
+                w * .56f, h * .66f
             )
         )
 
@@ -752,8 +1043,7 @@ private fun PineMark(size: Int) {
                 lineColor,
                 androidx.compose.ui.geometry.Offset(w * .30f, y),
                 androidx.compose.ui.geometry.Offset(
-                    w * .70f,
-                    y + h * .12f
+                    w * .70f, y + h * .12f
                 ),
                 strokeWidth = (w * .018f).coerceAtLeast(1f)
             )
@@ -762,8 +1052,7 @@ private fun PineMark(size: Int) {
                 lineColor,
                 androidx.compose.ui.geometry.Offset(w * .70f, y),
                 androidx.compose.ui.geometry.Offset(
-                    w * .30f,
-                    y + h * .12f
+                    w * .30f, y + h * .12f
                 ),
                 strokeWidth = (w * .018f).coerceAtLeast(1f)
             )
@@ -772,12 +1061,10 @@ private fun PineMark(size: Int) {
         drawOval(
             Leaf,
             topLeft = androidx.compose.ui.geometry.Offset(
-                w * .22f,
-                h * .28f
+                w * .22f, h * .28f
             ),
             size = androidx.compose.ui.geometry.Size(
-                w * .56f,
-                h * .66f
+                w * .56f, h * .66f
             ),
             style = Stroke(
                 width = (w * .035f).coerceAtLeast(1.5f)
