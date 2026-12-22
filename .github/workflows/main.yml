@@ -1,14 +1,10 @@
-
 name: Build Pine Launcher APK
 
 on:
-  workflow_dispatch:
   push:
     branches:
       - main
-
-permissions:
-  contents: read
+  workflow_dispatch:
 
 jobs:
   build:
@@ -18,320 +14,67 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Setup JDK
+      - name: Set up Java
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: '17'
+          java-version: 17
 
-      - name: Setup Android SDK
+      - name: Set up Android SDK
         uses: android-actions/setup-android@v3
-        with:
-          packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
-
-      - name: Restore signing key
-        uses: actions/cache@v4
-        with:
-          path: ~/.android/debug.keystore
-          key: pine-launcher-debug-keystore-v1
 
       - name: Extract project
         run: |
-          mkdir -p extracted
-          unzip -q PineLauncher-Project.zip -d extracted
+          unzip -o PineLauncher-Project.zip -d extracted
 
-      - name: Apply new Pine Launcher screen
+      - name: Replace MainActivity
         run: |
-          SOURCE="overrides/app/src/main/java/com/pinelauncher/MainActivity.kt"
+          cp overrides/app/src/main/java/com/pinelauncher/MainActivity.kt \
+          extracted/app/src/main/java/com/pinelauncher/MainActivity.kt
 
-          if [ ! -f "$SOURCE" ]; then
-            echo "New MainActivity.kt not found!"
-            exit 1
-          fi
-
-          DEST=$(find extracted -type f -path '*/app/src/main/java/com/pinelauncher/MainActivity.kt' | head -1)
-
-          if [ -z "$DEST" ]; then
-            echo "Original MainActivity.kt not found!"
-            exit 1
-          fi
-
-          cp "$SOURCE" "$DEST"
-
-          APP_GRADLE=$(find extracted -type f -path '*/app/build.gradle.kts' | head -1)
-
-          if [ -z "$APP_GRADLE" ]; then
-            echo "app/build.gradle.kts not found!"
-            exit 1
-          fi
-
-          if ! grep -q 'io.coil-kt:coil-compose' "$APP_GRADLE"; then
-            printf '\n\ndependencies {\n    implementation("io.coil-kt:coil-compose:2.7.0")\n}\n' >> "$APP_GRADLE"
-          fi
-
-          echo "New Pine Launcher screen applied!"
-          echo "Coil dependency configured!"
-
-      - name: Add Microsoft Maven Repository
-        run: |
-          python3 - <<'PY'
-          import glob
-          import re
-
-          files = glob.glob('extracted/**/settings.gradle.kts', recursive=True)
-
-          if not files:
-              files = glob.glob('extracted/**/settings.gradle', recursive=True)
-
-          if not files:
-              raise SystemExit("settings.gradle not found")
-
-          repo = '''
-                  maven {
-                      url = uri("https://pkgs.dev.azure.com/MicrosoftDeviceSDK/DuoSDK-Public/_packaging/Duo-SDK-Feed/maven/v1")
-                      name = "Duo-SDK-Feed"
-                      content {
-                          includeGroup("com.microsoft.device.display")
-                      }
-                  }
-          '''
-
-          for path in files:
-              with open(path, encoding="utf-8") as f:
-                  content = f.read()
-
-              if "Duo-SDK-Feed/maven/v1" in content:
-                  continue
-
-              dep_match = re.search(
-                  r'dependencyResolutionManagement\s*\{',
-                  content
-              )
-
-              if not dep_match:
-                  content += '''
-
-          dependencyResolutionManagement {
-              repositories {
-                  maven {
-                      url = uri("https://pkgs.dev.azure.com/MicrosoftDeviceSDK/DuoSDK-Public/_packaging/Duo-SDK-Feed/maven/v1")
-                      name = "Duo-SDK-Feed"
-                      content {
-                          includeGroup("com.microsoft.device.display")
-                      }
-                  }
-                  google()
-                  mavenCentral()
-              }
-          }
-          '''
-              else:
-                  repo_match = re.search(
-                      r'repositories\s*\{',
-                      content[dep_match.end():]
-                  )
-
-                  if not repo_match:
-                      raise SystemExit("Repositories block not found: " + path)
-
-                  insert_at = dep_match.end() + repo_match.end()
-                  content = content[:insert_at] + repo + content[insert_at:]
-
-              with open(path, "w", encoding="utf-8") as f:
-                  f.write(content)
-
-          PY
-
-      - name: Configure Microsoft Sign-In
+      - name: Configure MSAL
         env:
-          MICROSOFT_CLIENT_ID: ${{ secrets.MICROSOFT_CLIENT_ID }}
+          CLIENT_ID: ${{ secrets.MICROSOFT_CLIENT_ID }}
         run: |
-          python3 - <<'PY'
-          import glob
-          import json
-          import os
-          import xml.etree.ElementTree as ET
+          mkdir -p extracted/app/src/main/res/raw
 
-          gradle_files = glob.glob('extracted/**/app/build.gradle.kts', recursive=True)
-          manifest_files = glob.glob('extracted/**/app/src/main/AndroidManifest.xml', recursive=True)
-
-          if not gradle_files or not manifest_files:
-              raise SystemExit("Project files not found")
-
-          gradle = gradle_files[0]
-          manifest = manifest_files[0]
-
-          dependency = 'implementation("com.microsoft.identity.client:msal:8.6.0")'
-
-          with open(gradle, encoding="utf-8") as f:
-              content = f.read()
-
-          if dependency not in content:
-              with open(gradle, "a", encoding="utf-8") as f:
-                  f.write("\ndependencies {\n    " + dependency + "\n}\n")
-
-          with open(manifest, "r", encoding="utf-8-sig") as f:
-              xml_content = f.read().lstrip()
-
-          with open(manifest, "w", encoding="utf-8") as f:
-              f.write(xml_content)
-
-          raw = os.path.join(os.path.dirname(manifest), "res", "raw")
-          os.makedirs(raw, exist_ok=True)
-
-          client_id = os.environ.get("MICROSOFT_CLIENT_ID", "").strip()
-
-          if not client_id:
-              raise SystemExit("MICROSOFT_CLIENT_ID secret is missing")
-
-          config = {
-              "client_id": client_id,
-              "authorization_user_agent": "DEFAULT",
-              "redirect_uri": "msauth://com.pinelauncher/DtQuXucYhhudNaIP9tJG2ySmySA%3D",
-              "account_mode": "MULTIPLE",
-              "authorities": [
-                  {
-                      "type": "AAD",
-                      "audience": {
-                          "type": "AzureADandPersonalMicrosoftAccount"
-                      },
-                      "default": True
-                  }
-              ]
-          }
-
-          with open(os.path.join(raw, "auth_config.json"), "w", encoding="utf-8") as f:
-              json.dump(config, f, indent=2)
-
-          android = "http://schemas.android.com/apk/res/android"
-          ET.register_namespace("android", android)
-
-          tree = ET.parse(manifest)
-          root = tree.getroot()
-          app = root.find("application")
-
-          if app is None:
-              raise SystemExit("Application element not found")
-
-          activity_name = "com.microsoft.identity.client.BrowserTabActivity"
-
-          existing = [
-              a for a in app.findall("activity")
-              if a.get(f"{{{android}}}name") == activity_name
-          ]
-
-          if not existing:
-              activity = ET.SubElement(app, "activity", {
-                  f"{{{android}}}name": activity_name,
-                  f"{{{android}}}exported": "true"
-              })
-
-              intent = ET.SubElement(activity, "intent-filter")
-
-              ET.SubElement(intent, "action", {
-                  f"{{{android}}}name": "android.intent.action.VIEW"
-              })
-
-              ET.SubElement(intent, "category", {
-                  f"{{{android}}}name": "android.intent.category.DEFAULT"
-              })
-
-              ET.SubElement(intent, "category", {
-                  f"{{{android}}}name": "android.intent.category.BROWSABLE"
-              })
-
-              ET.SubElement(intent, "data", {
-                  f"{{{android}}}scheme": "msauth",
-                  f"{{{android}}}host": "com.pinelauncher",
-                  f"{{{android}}}path": "/DtQuXucYhhudNaIP9tJG2ySmySA="
-              })
-
-          tree.write(manifest, encoding="utf-8", xml_declaration=True)
-          print("Microsoft configuration created!")
-          PY
-
-      - name: Validate Android Manifest
-        run: |
-          python3 - <<'PY'
-          import glob
-          import xml.etree.ElementTree as ET
-
-          files = glob.glob('extracted/**/app/src/main/AndroidManifest.xml', recursive=True)
-
-          if not files:
-              raise SystemExit("AndroidManifest.xml not found")
-
-          for file in files:
-              with open(file, "r", encoding="utf-8-sig") as f:
-                  content = f.read().lstrip()
-
-              with open(file, "w", encoding="utf-8") as f:
-                  f.write(content)
-
-              ET.parse(file)
-              print("XML is valid:", file)
-          PY
-
-      - name: Fix Java and Kotlin versions
-        run: |
-          APP_GRADLE=$(find extracted -type f -path '*/app/build.gradle.kts' | head -1)
-
-          if [ -z "$APP_GRADLE" ]; then
-            echo "app/build.gradle.kts not found"
-            exit 1
-          fi
-
-          cat >> "$APP_GRADLE" <<'EOF'
-
-          android {
-              compileOptions {
-                  sourceCompatibility = JavaVersion.VERSION_17
-                  targetCompatibility = JavaVersion.VERSION_17
+          cat > extracted/app/src/main/res/raw/auth_config.json <<EOF
+          {
+            "client_id": "$CLIENT_ID",
+            "authorization_user_agent": "DEFAULT",
+            "redirect_uri": "msauth://com.pinelauncher/Ofs1UW9XvQS%2BsGfZOlqL%2F2VSGxc%3D",
+            "account_mode": "MULTIPLE",
+            "broker_redirect_uri_registered": false,
+            "authorities": [
+              {
+                "type": "AAD",
+                "audience": {
+                  "type": "AzureADandPersonalMicrosoftAccount"
+                }
               }
-              kotlinOptions {
-                  jvmTarget = "17"
-              }
+            ]
           }
           EOF
 
+      - name: Add dependencies
+        run: |
+          cd extracted
+
+          sed -i '/dependencies {/a\    implementation("io.coil-kt:coil-compose:2.7.0")\n    implementation("com.microsoft.identity.client:msal:8.6.0")' app/build.gradle.kts
+
+          if ! grep -q "mavenCentral()" settings.gradle.kts; then
+            sed -i '/repositories {/a\        mavenCentral()' settings.gradle.kts
+          fi
+
       - name: Build APK
         run: |
-          GRADLEW=$(find extracted -type f -name gradlew | head -1)
-
-          if [ -z "$GRADLEW" ]; then
-            echo "gradlew not found"
-            exit 1
-          fi
-
-          chmod +x "$GRADLEW"
-          cd "$(dirname "$GRADLEW")"
-          ./gradlew --no-daemon assembleDebug
-
-      - name: Generate Microsoft Signature Hash
-        run: |
-          HASH=$(keytool -exportcert \
-            -alias androiddebugkey \
-            -keystore "$HOME/.android/debug.keystore" \
-            -storepass android \
-            | openssl sha1 -binary \
-            | openssl base64 \
-            | tr -d '\n')
-
-          if [ -z "$HASH" ]; then
-            echo "Signature hash generation failed"
-            exit 1
-          fi
-
-          echo "Microsoft Signature Hash:"
-          echo "$HASH"
-
-          echo "### Microsoft Signature Hash" >> "$GITHUB_STEP_SUMMARY"
-          echo "\`$HASH\`" >> "$GITHUB_STEP_SUMMARY"
+          cd extracted
+          chmod +x gradlew
+          ./gradlew assembleDebug
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: Pine-Launcher-APK
-          path: extracted/**/app/build/outputs/apk/debug/*.apk
+          path: extracted/app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
-          retention-days: 14
