@@ -15,34 +15,54 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Java 17
+      - name: Setup Java
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: 17
 
-      - name: Android SDK
+      - name: Setup Android SDK
         uses: android-actions/setup-android@v4
 
-      - name: Install SDK packages
+      - name: Install Android SDK packages
         run: |
-          sdkmanager --install "platforms;android-35" "build-tools;35.0.0"
+          yes | sdkmanager --licenses || true
+          sdkmanager --install "platforms;android-35" "build-tools;35.0.0" "platform-tools"
 
       - name: Extract project
         run: |
+          mkdir -p extracted
           unzip -o PineLauncher-Project.zip -d extracted
+          echo "Project files:"
+          find extracted -maxdepth 3 -type f | head -50
 
-      - name: Replace MainActivity
+      - name: Find and replace MainActivity
         run: |
-          cp overrides/app/src/main/java/com/pinelauncher/MainActivity.kt \
-          extracted/app/src/main/java/com/pinelauncher/MainActivity.kt
+          SOURCE="overrides/app/src/main/java/com/pinelauncher/MainActivity.kt"
 
-      - name: Configure Microsoft
+          if [ ! -f "$SOURCE" ]; then
+            echo "MainActivity override not found!"
+            exit 1
+          fi
+
+          DEST=$(find extracted -type d -path "*/src/main/java" | head -1)
+
+          if [ -z "$DEST" ]; then
+            echo "Android source folder not found!"
+            exit 1
+          fi
+
+          mkdir -p "$DEST/com/pinelauncher"
+          cp "$SOURCE" "$DEST/com/pinelauncher/MainActivity.kt"
+
+      - name: Configure Microsoft authentication
         env:
           CLIENT_ID: ${{ secrets.MICROSOFT_CLIENT_ID }}
         run: |
-          mkdir -p extracted/app/src/main/res/raw
-          cat > extracted/app/src/main/res/raw/auth_config.json <<EOF
+          RES=$(find extracted -type d -path "*/src/main/res" | head -1)
+          mkdir -p "$RES/raw"
+
+          cat > "$RES/raw/auth_config.json" <<EOF
           {
             "client_id": "$CLIENT_ID",
             "authorization_user_agent": "DEFAULT",
@@ -60,24 +80,45 @@ jobs:
           }
           EOF
 
+      - name: Find Gradle project
+        run: |
+          echo "Gradle files:"
+          find extracted -name "build.gradle" -o -name "build.gradle.kts"
+          find extracted -name gradlew
+
       - name: Add dependencies
         run: |
-          cd extracted
-          FILE="app/build.gradle"
-          if [ ! -f "$FILE" ]; then
-            FILE="app/build.gradle.kts"
+          GRADLE=$(find extracted -path "*/app/build.gradle.kts" -o -path "*/app/build.gradle" | head -1)
+
+          if [ -z "$GRADLE" ]; then
+            echo "App Gradle file not found!"
+            exit 1
           fi
-          sed -i '/dependencies {/a\    implementation("io.coil-kt:coil-compose:2.7.0")\n    implementation("com.microsoft.identity.client:msal:8.6.0")' "$FILE"
+
+          if ! grep -q "coil-compose" "$GRADLE"; then
+            sed -i '/dependencies {/a\    implementation("io.coil-kt:coil-compose:2.7.0")' "$GRADLE"
+          fi
+
+          if ! grep -q "com.microsoft.identity.client:msal" "$GRADLE"; then
+            sed -i '/dependencies {/a\    implementation("com.microsoft.identity.client:msal:8.6.0")' "$GRADLE"
+          fi
 
       - name: Build APK
         run: |
-          cd extracted
+          GRADLEW=$(find extracted -name gradlew | head -1)
+          if [ -z "$GRADLEW" ]; then
+            echo "Gradle wrapper not found!"
+            exit 1
+          fi
+
+          PROJECT_DIR=$(dirname "$GRADLEW")
+          cd "$PROJECT_DIR"
           chmod +x gradlew
-          ./gradlew assembleDebug
+          ./gradlew assembleDebug --stacktrace
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: Pine-Launcher-APK
-          path: extracted/app/build/outputs/apk/debug/*.apk
+          path: extracted/**/build/outputs/apk/debug/*.apk
           if-no-files-found: error
